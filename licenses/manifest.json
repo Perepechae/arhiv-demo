@@ -1,0 +1,150 @@
+{
+  "collected_on": "2026-12-15",
+  "inventory_command": "npm ls --omit=dev --all --json",
+  "scope": "Installed production dependency tree, including installed optional type peers; not a license grant for ARHIV.",
+  "packages": [
+    {
+      "name": "@fontsource/inter",
+      "version": "5.3.2",
+      "declared_license": "OFL-1.1",
+      "source_path": "node_modules/@fontsource/inter/LICENSE",
+      "copied_to": "licenses/fontsource-inter/LICENSE",
+      "sha256": "3b0a5fca3d17942cde889069889dedbbbd075e9b599968c82a95f4d944e9b345",
+      "bytes": 4477
+    },
+    {
+      "name": "@types/react",
+      "version": "19.2.7",
+      "declared_license": "MIT",
+      "source_path": "node_modules/@types/react/LICENSE",
+      "copied_to": "licenses/types-react/LICENSE",
+      "sha256": "c2cfccb812fe482101a8f04597dfc5a9991a6b2748266c47ac91b6a5aae15383",
+      "bytes": 1141
+    },
+    {
+      "name": "cookie",
+      "version": "1.1.1",
+      "declared_license": "MIT",
+      "source_path": "node_modules/cookie/LICENSE",
+      "copied_to": "licenses/cookie/LICENSE",
+      "sha256": "c02110eedc16c7114f1a9bdc026c65626ce1d9c7e27fd51a8e0feee8a48a6858",
+      "bytes": 1175
+    },
+    {
+      "name": "csstype",
+      "version": "3.2.4",
+      "declared_license": "MIT",
+      "source_path": "node_modules/csstype/LICENSE",
+      "copied_to": "licenses/csstype/LICENSE",
+      "sha256": "11d55bd4541c75ee7879547ac49089c489163dae49551389713c3d026cab383e",
+      "bytes": 1062
+    },
+    {
+      "name": "lucide-react",
+      "version": "1.92.0",
+      "declared_license": "ISC",
+      "source_path": "node_modules/lucide-react/LICENSE",
+      "copied_to": "licenses/lucide-react/LICENSE",
+      "sha256": "b495047bd93a9b06913511076f504daba17d5bbeb3e0650f3bb53a4220329c57",
+      "bytes": 3208
+    },
+    {
+      "name": "qrcode.react",
+      "version": "4.2.0",
+      "declared_license": "ISC",
+      "source_path": "node_modules/qrcode.react/LICENSE",
+      "copied_to": "licenses/qrcode.react/LICENSE",
+      "sha256": "908a4454d01d77cd6a0ae1eea0bafaa74a2e3befdbc4b7b714de2499a22351ce",
+      "bytes": 877
+    },
+    {
+      "name": "react",
+      "version": "19.3.1",
+      "declared_license": "MIT",
+      "source_path": "node_modules/react/LICENSE",
+      "copied_to": "licenses/react/LICENSE",
+      "sha256": "da6d3703ed11cbe42bd212c725957c98da23cbff1998c05fa4b3d976d1a58e93",
+      "bytes": 1088
+    },
+    {
+      "name": "react-dom",
+      "version": "19.3.1",
+      "declared_license": "MIT",
+      "source_path": "node_modules/react-dom/LICENSE",
+      "copied_to": "licenses/react-dom/LICENSE",
+      "sha256": "da6d3703ed11cbe42bd212c725957c98da23cbff1998c05fa4b3d976d1a58e93",
+      "bytes": 1088
+    },
+    {
+      "name": "react-router",
+      "version": "7.18.7",
+      "declared_license": "MIT",
+      "source_path": "node_modules/react-router/LICENSE.md",
+      "copied_to": "licenses/react-router/LICENSE.md",
+      "sha256": "77c9ee6a9c5d5782fb0c50b50d101189116314c14f7df0a1b0d385fc96a7ba49",
+      "bytes": 1161
+    },
+    {
+      "name": "react-router-dom",
+      "version": "7.18.7",
+      "declared_license": "MIT",
+      "source_path": "node_modules/react-router-dom/LICENSE.md",
+      "copied_to": "licenses/react-router-dom/LICENSE.md",
+      "sha256": "77c9ee6a9c5d5782fb0c50b50d101189116314c14f7df0a1b0d385fc96a7ba49",
+      "bytes": 1161
+    },
+    {
+      "name": "scheduler",
+      "version": "0.28.0",
+      "declared_license": "MIT",
+      "source_path": "node_modules/scheduler/LICENSE",
+      "copied_to": "licenses/scheduler/LICENSE",
+      "sha256": "da6d3703ed11cbe42bd212c725957c98da23cbff1998c05fa4b3d976d1a58e93",
+      "bytes": 1088
+    },
+    {
+      "name": "set-cookie-parser",
+      "version": "2.7.3",
+      "declared_license": "MIT",
+      "source_path": "node_modules/set-cookie-parser/LICENSE",
+      "copied_to": "licenses/set-cookie-parser/LICENSE",
+      "sha256": "c5c6c5183a789d122f267c405f685037efb87e27fcde28ab1dd7378a2d2f5962",
+      "bytes": 1126
+    },
+    {
+      "name": "zod",
+      "version": "4.6.7",
+      "declared_license": "MIT",
+      "source_path": "node_modules/zod/LICENSE",
+      "copied_to": "licenses/zod/LICENSE",
+      "sha256": "3f1189b28e3866e0d979968d466b78f813f76827cfdca1fbb124cc0a5c8841f8",
+      "bytes": 1072
+    }
+  ],
+  "embedded_components": [
+    {
+      "name": "QR Code generator library (TypeScript)",
+      "included_by": "qrcode.react@4.2.0",
+      "license": "MIT",
+      "source_repository": "https://github.com/zpao/qrcode.react",
+      "source_tag": "v4.2.0",
+      "tag_object_sha": "7f78665582c289aeb598000d12ef0860696360d1",
+      "commit_sha": "f91d2bdcc39def6c5c77178743a44f935a740992",
+      "source_path": "src/third-party/qrcodegen/LICENSE",
+      "source_url": "https://github.com/zpao/qrcode.react/blob/f91d2bdcc39def6c5c77178743a44f935a740992/src/third-party/qrcodegen/LICENSE",
+      "git_blob_sha": "4f9a9faadf46c10308b6a96c56704d112748159d",
+      "copied_to": "licenses/qrcode.react/qrcodegen-LICENSE",
+      "sha256": "ba5a977288ff7463c51ea0cc5bf5a34372707985655c1ccc054f2a0caa3d9bff",
+      "bytes": 1147,
+      "reason": "The installed npm package refers to this MIT license but does not include its full text; copied verbatim from the matching upstream tag commit.",
+      "installed_notice": {
+        "source_path": "node_modules/qrcode.react/lib/esm/index.js",
+        "start_byte": 1192,
+        "end_byte_exclusive": 1316,
+        "copied_to": "licenses/qrcode.react/qrcodegen-NOTICE.txt",
+        "sha256": "9d6a9e4d52ac5aa8c4a23b8d4ba66c168946175dcadffc0f81405557a789083b",
+        "bytes": 124
+      }
+    }
+  ]
+}

@@ -1,0 +1,25 @@
+{
+  "browser": "151.0.7922.34",
+  "deviceScaleFactor": 2,
+  "source": "Unmodified production application rendered by Playwright; no generated or composited UI.",
+  "images": [
+    {
+      "file": "arhiv-library.png",
+      "route": "/library",
+      "width": 1440,
+      "height": 1000
+    },
+    {
+      "file": "arhiv-work.png",
+      "route": "/work/history",
+      "width": 1440,
+      "height": 1000
+    },
+    {
+      "file": "arhiv-mobile.png",
+      "route": "/library",
+      "width": 390,
+      "height": 844
+    }
+  ]
+}
