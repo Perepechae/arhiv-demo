@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
-import { Copy, ExternalLink, Maximize, QrCode, RefreshCw, Square, X } from 'lucide-react';
+import { ExternalLink, Maximize, QrCode, RefreshCw, Square } from 'lucide-react';
 import { QRCodeSVG } from 'qrcode.react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import {
@@ -13,8 +13,8 @@ import {
   SearchField,
   Table,
 } from '../components/ui';
-import { copyText, localLink } from '../data/clipboard';
-import { formatDate, id as createId, logEvent } from '../data/operations';
+import { localLink } from '../data/clipboard';
+import { formatDateTime, id as createId, logEvent, notifyEvent } from '../data/operations';
 import type { DemoState, Work } from '../data/schema';
 import { useStore } from '../data/store';
 import './system.css';
@@ -64,17 +64,7 @@ function RuntimeActive() {
   const qr = active.find((r) => r.id === qrRun);
   return (
     <>
-      <PageHeader
-        title="Активные демонстрации"
-        description="ARHIV Runtime — сценарий запуска приложений."
-        actions={
-          demo && (
-            <Link className="button primary" to={'/runtime/start/' + demo.id}>
-              Запустить демонстрацию
-            </Link>
-          )
-        }
-      />
+      <PageHeader title="Активные демонстрации" description="ARHIV Runtime — сценарий запуска приложений." />
       <Notice title="Демонстрационный режим">
         Показан пример временного запуска. Сервер и среда исполнения не создаются; загруженный код не
         выполняется.
@@ -147,9 +137,6 @@ function RuntimeActive() {
         <Link className="button secondary" to="/library">
           К библиотеке
         </Link>
-        <Link className="button secondary" to="/runtime/history">
-          История запусков
-        </Link>
       </div>
       {qr && <RuntimeQR run={qr} onClose={() => setQrRun(null)} />}
     </>
@@ -176,10 +163,13 @@ function RuntimeStart({ workId }: { workId: string }) {
           if (!allowedWork(freshWork)) throw new Error('Работа больше не доступна для демонстрации.');
           if (s.runtime.some((r) => r.workId === workId && r.status === 'running'))
             throw new Error('Для этой работы демонстрация уже запущена.');
+          const version = freshWork!.versions.find((item) => item.id === freshWork!.activeVersion)!;
           const now = Date.now();
           s.runtime.unshift({
             id: runId,
             workId,
+            versionId: version.id,
+            versionNumber: version.number,
             startedAt: now,
             lastActivityAt: now,
             endedAt: scenario === 'error' ? now : null,
@@ -198,6 +188,14 @@ function RuntimeStart({ workId }: { workId: string }) {
             scenario === 'error' ? 'error' : 'info',
             workId,
           );
+          if (scenario === 'error')
+            notifyEvent(
+              s,
+              'notifySystem',
+              'Ошибка запуска демонстрации',
+              freshWork!.title + ': выбран пример ошибки подготовки. Исходная работа сохранена.',
+              'error',
+            );
         });
         if (ok) navigate('/runtime/session/' + runId);
         else {
@@ -212,11 +210,7 @@ function RuntimeStart({ workId }: { workId: string }) {
   if (!allowedWork(work))
     return (
       <>
-        <PageHeader
-          title="Запуск недоступен"
-          description="Файл хранится в архиве."
-          back={{ to: '/runtime', label: 'Демонстрации' }}
-        />
+        <PageHeader title="Запуск недоступен" description="Файл хранится в архиве." />
         <Notice title="Подходящей демонстрационной среды нет">
           Запуск доступен только для одобренного встроенного учебного веб-приложения. Загруженные файлы, игры
           и программы в этой версии не исполняются.
@@ -231,11 +225,7 @@ function RuntimeStart({ workId }: { workId: string }) {
   if (existing && stage === 'form')
     return (
       <>
-        <PageHeader
-          title="Демонстрация уже запущена"
-          description={work!.number + ' · ' + work!.title}
-          back={{ to: '/runtime', label: 'Активные демонстрации' }}
-        />
+        <PageHeader title="Демонстрация уже запущена" description={work!.number + ' · ' + work!.title} />
         <Notice title="Для одной работы открыт один сценарий">
           Можно продолжить просмотр или остановить демонстрацию.
         </Notice>
@@ -252,7 +242,6 @@ function RuntimeStart({ workId }: { workId: string }) {
         <PageHeader
           title="Недостаточно ресурсов"
           description="Демонстрационный сценарий проверки ресурсов перед запуском."
-          back={{ to: '/runtime', label: 'Активные демонстрации' }}
         />
         <Notice tone="danger" title="Не хватает оперативной памяти">
           Условно необходимо 512 МБ, доступно 240 МБ. Это выбранный пример ошибки, состояние вашего устройства
@@ -287,9 +276,9 @@ function RuntimeStart({ workId }: { workId: string }) {
           <h2>Журнал запуска</h2>
           <ol className="runtime-log">
             <li>Выбрана одобренная демонстрационная работа</li>
-            {progress >= 25 && <li>Показана проверка совместимости</li>}
-            {progress >= 50 && <li>Показана подготовка временной среды</li>}
-            {progress >= 75 && <li>Подготовлен встроенный экран учебного сайта</li>}
+            <li className={progress < 25 ? 'muted' : undefined}>Проверка совместимости · демо</li>
+            <li className={progress < 50 ? 'muted' : undefined}>Подготовка временной среды · демо</li>
+            <li className={progress < 75 ? 'muted' : undefined}>Встроенный экран учебного сайта · демо</li>
           </ol>
           <Button
             onClick={() => {
@@ -316,15 +305,22 @@ function RuntimeStart({ workId }: { workId: string }) {
     event.preventDefault();
     if (scenario === 'resources') {
       setStage('resources');
-      mutate((s) =>
+      mutate((s) => {
         logEvent(
           s,
           'Недостаточно ресурсов · демо',
           'Выбран подготовленный пример ошибки. Ресурсы сервера не запрашивались.',
           'warning',
           workId,
-        ),
-      );
+        );
+        notifyEvent(
+          s,
+          'notifyResources',
+          'Недостаточно ресурсов для демонстрации',
+          'Демо: необходимо 512 МБ RAM, доступно 240 МБ. Реальные ресурсы не проверялись.',
+          'warning',
+        );
+      });
       return;
     }
     setProgress(0);
@@ -344,7 +340,6 @@ function RuntimeStart({ workId }: { workId: string }) {
       <PageHeader
         title="Запустить демонстрацию"
         description={work!.number + ' · ' + work!.title + ' · одобренная версия'}
-        back={{ to: '/runtime', label: 'Активные демонстрации' }}
       />
       <form className="panel runtime-start-panel" onSubmit={start}>
         <Notice title="Совместимость подтверждена для примера">
@@ -404,6 +399,12 @@ function RuntimeSession({ runId }: { runId: string }) {
   const [fullscreen, setFullscreen] = useState(false);
   const [logs, setLogs] = useState(false);
   const [stop, setStop] = useState(false);
+  const closeFullscreen = () => {
+    setFullscreen(false);
+    requestAnimationFrame(() => {
+      document.querySelector<HTMLButtonElement>('[data-runtime-fullscreen-trigger]')?.focus();
+    });
+  };
   const running = run?.status === 'running' && allowedWork(work);
   useEffect(() => {
     if (!running) return;
@@ -479,7 +480,6 @@ function RuntimeSession({ runId }: { runId: string }) {
               ? 'Не удалось подготовить приложение — выбранный демонстрационный сценарий.'
               : 'Локальный просмотр закрыт.'
           }
-          back={{ to: '/runtime', label: 'Активные демонстрации' }}
         />
         <Notice
           tone={run.status === 'error' ? 'danger' : 'info'}
@@ -513,7 +513,11 @@ function RuntimeSession({ runId }: { runId: string }) {
         Открыть сайт <ExternalLink size={14} />
       </a>
       <Button aria-label="QR-код демонстрации" onClick={() => setQr(true)} icon={<QrCode size={18} />} />
-      <Button onClick={() => setFullscreen(true)} icon={<Maximize size={15} />}>
+      <Button
+        data-runtime-fullscreen-trigger
+        onClick={() => setFullscreen(true)}
+        icon={<Maximize size={15} />}
+      >
         Полноэкранный режим
       </Button>
       <Button onClick={() => setLogs(true)}>Журнал запуска</Button>
@@ -525,24 +529,47 @@ function RuntimeSession({ runId }: { runId: string }) {
   return (
     <>
       <PageHeader
-        title="Демонстрация веб-приложения"
-        description={work!.title + ' · встроенный безопасный пример'}
-        back={{ to: '/runtime', label: 'Активные демонстрации' }}
+        title={fullscreen ? 'Полноэкранный режим' : 'Демонстрация веб-приложения'}
+        description={
+          fullscreen
+            ? 'Просмотр сайта внутри отдельной сцены · демо'
+            : work!.title + ' · встроенный безопасный пример'
+        }
       />
-      {controls}
-      <div className="runtime-status-line">
-        <span>CPU 12% · RAM 340/512 МБ · условные значения</span>
-        <SessionClock run={run} />
-      </div>
-      <section className="panel runtime-window">
-        <div className="runtime-address">
-          Демонстрационный просмотр · {environmentLabels[run.environment]}
-        </div>
-        <SafeRuntimePreview />
-      </section>
-      <p className="helper">
-        Это готовый экран, включённый в приложение. Файлы пользователей не запускаются.
-      </p>
+      {fullscreen ? (
+        <FullscreenPreview
+          onClose={closeFullscreen}
+          footer={
+            <>
+              <a className="button primary" href={publicUrl} target="_blank" rel="noopener noreferrer">
+                Открыть сайт <ExternalLink size={14} />
+              </a>
+              <Button
+                aria-label="QR-код демонстрации в полном экране"
+                onClick={() => setQr(true)}
+                icon={<QrCode size={18} />}
+              />
+            </>
+          }
+        />
+      ) : (
+        <>
+          {controls}
+          <div className="runtime-status-line">
+            <span>CPU 12% · RAM 340/512 МБ · условные значения</span>
+            <SessionClock run={run} />
+          </div>
+          <section className="panel runtime-window">
+            <div className="runtime-address">
+              Демонстрационный просмотр · {environmentLabels[run.environment]}
+            </div>
+            <SafeRuntimePreview />
+          </section>
+          <p className="helper">
+            Это готовый экран, включённый в приложение. Файлы пользователей не запускаются.
+          </p>
+        </>
+      )}
       {qr && <RuntimeQR run={run} onClose={() => setQr(false)} />}
       {logs && <RunLog run={run} onClose={() => setLogs(false)} />}
       {stop && (
@@ -555,102 +582,74 @@ function RuntimeSession({ runId }: { runId: string }) {
           onConfirm={stopRun}
         />
       )}
-      {fullscreen && (
-        <FullscreenPreview
-          onClose={() => setFullscreen(false)}
-          footer={
-            <>
-              <a className="button primary" href={publicUrl} target="_blank" rel="noopener noreferrer">
-                Открыть сайт <ExternalLink size={14} />
-              </a>
-              <Button
-                aria-label="QR-код демонстрации в полном экране"
-                onClick={() => {
-                  setFullscreen(false);
-                  setQr(true);
-                }}
-                icon={<QrCode size={18} />}
-              />
-            </>
-          }
-        />
-      )}
     </>
   );
 }
 
-function SafeRuntimePreview() {
+function SafeRuntimePreview({ expanded = false }: { expanded?: boolean }) {
   return (
-    <div className="safe-runtime-preview">
+    <div className={'safe-runtime-preview' + (expanded ? ' expanded' : '')}>
       <h2>Учебный сайт</h2>
       <p>Демонстрация приложения</p>
-      <div className="runtime-preview-tiles" aria-hidden="true">
-        <div />
-        <div />
-      </div>
-      <p className="runtime-preview-note">Встроенный пример ARHIV</p>
+      {!expanded && (
+        <div className="runtime-preview-tiles" aria-hidden="true">
+          <div />
+          <div />
+        </div>
+      )}
     </div>
   );
 }
 
 function FullscreenPreview({ onClose, footer }: { onClose: () => void; footer: ReactNode }) {
-  const dialogRef = useRef<HTMLDialogElement>(null);
+  const sceneRef = useRef<HTMLElement>(null);
   useEffect(() => {
-    const dialog = dialogRef.current;
-    const previous = document.activeElement as HTMLElement | null;
-    if (dialog && !dialog.open) dialog.showModal();
-    const overflow = document.body.style.overflow;
-    document.body.style.overflow = 'hidden';
-    return () => {
-      dialog?.close();
-      document.body.style.overflow = overflow;
-      previous?.focus();
-    };
+    sceneRef.current?.focus();
   }, []);
   return (
-    <dialog
-      ref={dialogRef}
-      className="runtime-fullscreen"
+    <section
+      ref={sceneRef}
+      className="panel runtime-expanded"
       aria-label="Полноэкранный просмотр демонстрации"
-      aria-modal="true"
-      onCancel={(e) => {
-        e.preventDefault();
-        onClose();
-      }}
+      tabIndex={-1}
       onKeyDown={(event) => {
-        if (event.key !== 'Tab') return;
-        const controls = Array.from(
-          event.currentTarget.querySelectorAll<HTMLElement>('button:not(:disabled),a[href],[tabindex="0"]'),
-        ).filter((control) => control.getClientRects().length > 0);
-        const first = controls[0];
-        const last = controls[controls.length - 1];
-        if (event.shiftKey && document.activeElement === first) {
+        if (event.key === 'Escape') {
           event.preventDefault();
-          last?.focus();
-        } else if (!event.shiftKey && document.activeElement === last) {
-          event.preventDefault();
-          first?.focus();
+          onClose();
         }
       }}
     >
-      <header>
-        <div>
-          <h2>Полноэкранный режим</h2>
-          <p>Демонстрационный просмотр · Esc для выхода</p>
-        </div>
-        <Button
-          variant="ghost"
-          aria-label="Закрыть полноэкранный режим"
-          onClick={onClose}
-          icon={<X size={20} />}
-        />
-      </header>
-      <SafeRuntimePreview />
+      <SafeRuntimePreview expanded />
       <footer>
         <Button onClick={onClose}>Выйти из полноэкранного режима</Button>
         <div className="actions">{footer}</div>
       </footer>
-    </dialog>
+    </section>
+  );
+}
+
+export function RemoteScreenPage() {
+  return (
+    <div className="page runtime-page">
+      <PageHeader
+        title="Удалённый экран приложения"
+        description="Условный макет на будущее: недоступен без совместимой серверной среды."
+      />
+      <Notice title="Графическое приложение">
+        Этот экран предусмотрен макетом как будущее расширение. В демоверсии соединение не создаётся и
+        пользовательские приложения не запускаются.
+      </Notice>
+      <section className="panel remote-screen-panel" aria-label="Макет удалённого экрана">
+        <div className="remote-screen-placeholder">
+          <h2>Удалённый рабочий стол</h2>
+          <p>Демонстрационный интерфейс будущего расширения</p>
+        </div>
+        <div className="remote-screen-controls">
+          <Button disabled>Полноэкранный режим</Button>
+          <Button disabled>Остановить</Button>
+        </div>
+      </section>
+    </div>
   );
 }
 
@@ -675,34 +674,13 @@ function SessionClock({ run }: { run: RuntimeRun }) {
 }
 
 function RuntimeQR({ run, onClose }: { run: RuntimeRun; onClose: () => void }) {
-  const { notify } = useStore();
   const url = localLink('/view/' + encodeURIComponent(run.workId) + '?run=' + encodeURIComponent(run.id));
   return (
-    <Modal title="QR-код" onClose={onClose} small>
+    <Modal title="QR-код" onClose={onClose} small className="qr-modal">
       <div className="runtime-qr">
-        <QRCodeSVG value={url} size={208} level="M" marginSize={4} title="Ссылка на локальную демонстрацию" />
+        <QRCodeSVG value={url} size={224} level="M" marginSize={4} title="Ссылка на локальную демонстрацию" />
       </div>
-      <p className="helper">
-        Запуск существует только в этом браузере. На другом устройстве этот QR покажет, что сессия недоступна.
-        Синхронизации с сервером нет.
-      </p>
-      <div className="actions">
-        <Button
-          icon={<Copy size={15} />}
-          onClick={async () =>
-            notify(
-              (await copyText(url))
-                ? 'Ссылка скопирована.'
-                : 'Копирование недоступно. Откройте ссылку кнопкой ниже.',
-            )
-          }
-        >
-          Копировать
-        </Button>
-        <a className="button primary" href={url} target="_blank" rel="noopener noreferrer">
-          Открыть сайт
-        </a>
-      </div>
+      <p className="helper">Демо: доступен только в этом браузере, пока идёт запуск.</p>
     </Modal>
   );
 }
@@ -711,7 +689,7 @@ function RunLog({ run, onClose }: { run: RuntimeRun; onClose: () => void }) {
   return (
     <Modal title="Журнал запуска" onClose={onClose} wide>
       <p className="muted">
-        {formatDate(run.startedAt, true)} · {environmentLabels[run.environment]}
+        {formatDateTime(run.startedAt)} · {environmentLabels[run.environment]}
       </p>
       <Notice title="Демонстрационный журнал">
         Этапы подготовлены для просмотра интерфейса. Контейнеры, серверы и пользовательские программы не
@@ -757,11 +735,7 @@ function RuntimeHistory() {
   const selectedRun = state.runtime.find((r) => r.id === selected);
   return (
     <>
-      <PageHeader
-        title="История запусков"
-        description="Все завершённые и неудачные демонстрации."
-        back={{ to: '/runtime', label: 'Активные демонстрации' }}
-      />
+      <PageHeader title="История запусков" description="Все завершённые и неудачные демонстрации." />
       <div className="toolbar">
         <SearchField
           value={search}
@@ -807,7 +781,7 @@ function RuntimeHistory() {
           <Table label="История демонстраций">
             <thead>
               <tr>
-                <th>Работа / среда</th>
+                <th>Работа / версия</th>
                 <th>Старт</th>
                 <th>Длительность</th>
                 <th>Результат</th>
@@ -819,9 +793,13 @@ function RuntimeHistory() {
                 <tr key={run.id}>
                   <td>
                     {state.works.find((w) => w.id === run.workId)?.title || 'Удалённая работа'}
-                    <small>{environmentLabels[run.environment]}</small>
+                    <small>{run.versionNumber ? `v${run.versionNumber}` : 'Версия не записана'}</small>
                   </td>
-                  <td>{formatDate(run.startedAt)}</td>
+                  <td>
+                    <time dateTime={new Date(run.startedAt).toISOString()}>
+                      {formatDateTime(run.startedAt)}
+                    </time>
+                  </td>
                   <td>
                     {run.endedAt && run.status !== 'error'
                       ? Math.max(1, Math.round((run.endedAt - run.startedAt) / 60000)) + ' мин.'

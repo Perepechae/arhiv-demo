@@ -1,0 +1,326 @@
+.add-work-page .wizard,
+.article-composer {
+  max-width: 1120px;
+}
+.add-work-page .add-preview h3 {
+  font-size: 13px;
+  margin-bottom: 12px;
+}
+.link-source-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: start;
+  gap: 16px;
+}
+.link-source-row > .button {
+  margin-top: 25px;
+}
+.link-source-preview {
+  display: flex;
+  align-items: center;
+  gap: 20px;
+  padding: 16px;
+  margin: 20px 0 28px;
+  border-radius: 5px;
+  background: var(--bg);
+}
+.link-preview-symbol {
+  display: grid;
+  place-items: center;
+  width: 96px;
+  height: 96px;
+  flex-shrink: 0;
+  background: var(--soft);
+  color: var(--green);
+}
+.link-source-preview > div {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  min-width: 0;
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+.link-source-preview span,
+.link-source-preview small {
+  color: var(--muted-text);
+  font-size: 12px;
+}
+.link-source-preview small {
+  color: var(--green);
+}
+.article-composer {
+  padding: 24px;
+}
+.article-editor-field {
+  min-width: 0;
+}
+.article-editor-field > .field-label {
+  display: block;
+  margin-bottom: 7px;
+}
+.article-toolbar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px;
+  padding: 5px 8px;
+  border: 1px solid var(--line);
+  border-bottom: 0;
+  border-radius: 5px 5px 0 0;
+  background: var(--bg);
+}
+.article-toolbar > select {
+  width: auto;
+  max-width: 155px;
+  min-height: 32px;
+  font-size: 12px;
+  padding-top: 5px;
+  padding-bottom: 5px;
+  border-color: transparent;
+  background-color: transparent;
+}
+.article-toolbar > .button {
+  min-width: 32px;
+  min-height: 32px;
+  padding: 6px 8px;
+  font-size: 12px;
+  border-color: transparent;
+  border-radius: 3px;
+}
+.article-toolbar > .button[aria-pressed='true'] {
+  color: var(--green);
+  background: var(--soft);
+}
+.article-editor {
+  position: relative;
+  min-height: 340px;
+  padding: 18px 20px;
+  border: 1px solid var(--line);
+  border-radius: 0 0 5px 5px;
+  background: white;
+  font-size: 14px;
+  line-height: 1.8;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+.article-editor:focus-visible {
+  outline: 2px solid var(--green);
+  outline-offset: -2px;
+}
+.article-editor[data-empty='true']::before {
+  content: attr(data-placeholder);
+  position: absolute;
+  top: 18px;
+  left: 20px;
+  color: var(--muted-text);
+  pointer-events: none;
+}
+.article-editor[aria-invalid='true'] {
+  border-color: var(--danger);
+}
+.article-editor > p,
+.article-editor > div {
+  min-height: 25px;
+  margin: 0 0 10px;
+}
+.article-editor h2 {
+  margin: 16px 0 10px;
+  font-size: 24px;
+}
+.article-editor ul,
+.article-editor ol {
+  padding-left: 24px;
+  margin: 12px 0;
+}
+.article-editor a {
+  color: var(--green);
+  text-decoration: underline;
+}
+.article-editor .article-image-placeholder {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  border: 1px dashed var(--line);
+  border-radius: 5px;
+  padding: 24px;
+  margin: 20px 0;
+  background: var(--bg);
+  white-space: normal;
+  font-size: 13px;
+}
+.article-editor .article-image-placeholder span,
+.article-editor .article-image-placeholder small {
+  color: var(--muted-text);
+  font-size: 12px;
+}
+.add-work-page .publication-card {
+  display: flex;
+  flex-direction: column;
+  min-height: 640px;
+  max-width: 800px;
+  padding: 48px;
+}
+.publication-card h2,
+.publication-card > p {
+  text-align: left;
+}
+.publication-card h2:focus {
+  outline: none;
+}
+.publication-card > .actions {
+  margin-top: auto;
+  padding-top: 48px;
+}
+.publication-card .publication-failed {
+  background: var(--danger-soft);
+  color: var(--danger);
+}
+.publication-steps {
+  list-style: none;
+  border-top: 1px solid var(--line);
+  margin: 24px 0 16px;
+  padding: 20px 0 0;
+  font-size: 13px;
+  color: var(--muted-text);
+}
+.publication-steps li {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-height: 28px;
+}
+.publication-steps .complete {
+  color: var(--green);
+}
+.publication-card progress {
+  appearance: none;
+  display: block;
+  width: 100%;
+  height: 8px;
+  border: 0;
+  border-radius: 4px;
+  overflow: hidden;
+  background: var(--line);
+  accent-color: var(--green);
+}
+.publication-card progress::-webkit-progress-bar {
+  background: var(--line);
+}
+.publication-card progress::-webkit-progress-value {
+  background: var(--green);
+}
+.publication-card progress::-moz-progress-bar {
+  background: var(--green);
+}
+.publication-card > .publication-progress {
+  margin-top: 8px;
+  font-size: 11px;
+}
+.publication-address {
+  border-top: 1px solid var(--line);
+  margin-top: 24px;
+  padding-top: 24px;
+}
+.publication-address > label {
+  display: block;
+  margin-bottom: 8px;
+  color: var(--muted-text);
+  font-size: 12px;
+}
+.publication-address > div {
+  display: flex;
+  gap: 0;
+}
+.publication-address input {
+  min-width: 0;
+  flex: 1;
+  border-radius: 5px 0 0 5px;
+  background: var(--bg);
+  font-size: 12px;
+}
+.publication-address .button {
+  flex-shrink: 0;
+  border-radius: 0 5px 5px 0;
+}
+.publication-facts {
+  list-style: none;
+  padding: 0;
+  margin: 24px 0 16px;
+  color: var(--green);
+  font-size: 12px;
+}
+.publication-facts li {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  margin: 10px 0;
+}
+@media (max-width: 760px) {
+  .add-work-page .publication-card {
+    min-height: 540px;
+    padding: 32px;
+    margin: 24px auto;
+  }
+  .article-composer {
+    padding: 24px;
+  }
+}
+@media (max-width: 560px) {
+  .link-source-row {
+    grid-template-columns: 1fr;
+    gap: 0;
+  }
+  .link-source-row > .button {
+    margin-top: 0;
+    justify-self: start;
+  }
+  .link-preview-symbol {
+    width: 64px;
+    height: 64px;
+  }
+  .link-source-preview {
+    gap: 12px;
+  }
+  .article-toolbar {
+    padding: 4px;
+  }
+  .article-toolbar > .button {
+    min-height: 40px;
+    padding: 8px;
+  }
+  .article-toolbar > select {
+    max-width: 155px;
+    min-height: 40px;
+  }
+  .article-composer {
+    padding: 20px 16px;
+  }
+  .article-editor {
+    min-height: 300px;
+    padding: 16px;
+  }
+  .article-editor[data-empty='true']::before {
+    top: 16px;
+    left: 16px;
+  }
+  .article-composer .form-actions {
+    align-items: stretch;
+    flex-direction: column;
+  }
+  .add-work-page .publication-card {
+    min-height: 480px;
+    padding: 28px 20px;
+  }
+  .publication-card > .actions {
+    padding-top: 32px;
+  }
+  .publication-address > div {
+    flex-direction: column;
+    gap: 8px;
+  }
+  .publication-address input,
+  .publication-address .button {
+    border-radius: 5px;
+  }
+}

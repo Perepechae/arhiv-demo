@@ -1,150 +1,444 @@
-import { useEffect, useRef, useState } from 'react';
-import { Link } from 'react-router-dom';
-import { AlertTriangle, Bold, Check, Italic, List, LoaderCircle, Type } from 'lucide-react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
+import { AlertTriangle, Check, Copy, Globe, LoaderCircle } from 'lucide-react';
 import { useStore } from '../data/store';
-import { approveWorks, classifyFile, createWork, formatBytes, logEvent, safeUrl } from '../data/operations';
+import { classifyFile, formatBytes, safeUrl } from '../data/operations';
+import { articlePlainText } from '../data/article';
+import { catalogOptions } from '../data/catalogs';
+import { copyText, localLink } from '../data/clipboard';
+import {
+  createPublication,
+  PUBLISHING_EVENT,
+  PUBLISHING_KEY,
+  readComposer,
+  readPublications,
+  writeComposer,
+  type ComposerDraft,
+  type Publication,
+} from '../data/publishing';
 import { type FileMeta, type WorkType, typeLabels, workTypes } from '../data/schema';
 import { Button, Field, FileDrop, Notice, PageHeader } from '../components/ui';
 import { Cover } from '../components/Cover';
+import { ArticleEditor } from './ArticleEditor';
+import { StorageErrorPage } from './System';
+import './add-work.css';
 
 export function AddWorkPage({ article = false }: { article?: boolean }) {
-  const { state, mutate } = useStore();
-  const [step, setStep] = useState(1);
-  const [source, setSource] = useState<'file' | 'link' | 'article'>(article ? 'article' : 'file');
-  const [file, setFile] = useState<FileMeta | null>(null);
-  const [url, setUrl] = useState('');
-  const [verifiedUrl, setVerifiedUrl] = useState('');
-  const [title, setTitle] = useState('');
-  const [description, setDescription] = useState('');
-  const [content, setContent] = useState('');
-  const [type, setType] = useState<WorkType>('other');
-  const [author, setAuthor] = useState('student-1');
-  const [group, setGroup] = useState('group-1');
-  const [catalog, setCatalog] = useState('');
-  const [error, setError] = useState('');
-  const [doneId, setDoneId] = useState('');
-  const [draft, setDraft] = useState(false);
-  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const editor = useRef<HTMLTextAreaElement>(null);
-  const [scenario, setScenario] = useState<'success' | 'missing-index'>('success');
-  const failureHeading = useRef<HTMLHeadingElement>(null);
-  useEffect(
-    () => () => {
-      if (timer.current) clearTimeout(timer.current);
-    },
-    [],
+  const [params] = useSearchParams();
+  return (
+    <Composer key={`${article ? 'article' : 'file'}:${params.get('catalog') || ''}`} article={article} />
   );
+}
+
+function Composer({ article }: { article: boolean }) {
+  const { state, notify } = useStore();
+  const navigate = useNavigate();
+  const [params, setParams] = useSearchParams();
+  const mode = article ? 'article' : 'file';
+  const [form, setForm] = useState<ComposerDraft>(() => {
+    const saved = readComposer(mode);
+    const requestedCatalog = params.get('catalog');
+    const catalog =
+      requestedCatalog && state.catalogs.some((item) => item.id === requestedCatalog)
+        ? requestedCatalog
+        : saved?.catalog || '';
+    return {
+      version: 1,
+      source: article ? 'article' : 'file',
+      file: null,
+      url: '',
+      verifiedUrl: '',
+      title: '',
+      description: '',
+      content: '',
+      type: article ? 'article' : 'other',
+      author: article ? '' : state.students[0]?.id || '',
+      group: state.students[0]?.groupId || state.groups[0]?.id || '',
+      step: 1,
+      scenario: 'success',
+      activeJobId: '',
+      ...saved,
+      catalog,
+    };
+  });
+  const [errors, setErrors] = useState<{
+    title?: string;
+    author?: string;
+    content?: string;
+    url?: string;
+    general?: string;
+  }>({});
+  const [storageBlocked, setStorageBlocked] = useState(false);
+  const jobId = params.get('publication') || '';
+  const [job, setJob] = useState<Publication | undefined>(() =>
+    readPublications().find((item) => item.id === jobId),
+  );
+  const [now, setNow] = useState(Date.now);
+  const failureHeading = useRef<HTMLHeadingElement>(null);
+  const titleInput = useRef<HTMLInputElement>(null);
+  const authorInput = useRef<HTMLSelectElement>(null);
+  const warnedStorage = useRef(false);
+  const pendingRef = useRef(false);
+  const source = article ? 'article' : form.source;
+  const step = form.step;
+  const catalogExists = !form.catalog || state.catalogs.some((item) => item.id === form.catalog);
+  const destination = form.catalog && catalogExists ? `/catalog/${form.catalog}` : '/library';
+  const catalogList = catalogOptions(state.catalogs);
+
+  function update<K extends keyof ComposerDraft>(key: K, value: ComposerDraft[K]) {
+    setForm((current) => ({ ...current, [key]: value }));
+    setErrors({});
+  }
+
   useEffect(() => {
-    if (step === 5) failureHeading.current?.focus({ preventScroll: true });
-  }, [step]);
-  function continueForm() {
-    setError('');
-    if (source === 'file' && !file) {
-      setError('Прикрепите тестовый файл.');
+    if (!writeComposer(mode, form) && !warnedStorage.current) {
+      warnedStorage.current = true;
+      notify('Не удалось сохранить незавершённую форму в браузере. Ввод доступен до закрытия вкладки.');
+    }
+  }, [form, mode, notify]);
+
+  useEffect(() => {
+    const refresh = () => setJob(readPublications().find((item) => item.id === jobId));
+    const storage = (event: StorageEvent) => {
+      if (!event.key || event.key === PUBLISHING_KEY) refresh();
+    };
+    refresh();
+    window.addEventListener(PUBLISHING_EVENT, refresh);
+    window.addEventListener('storage', storage);
+    return () => {
+      window.removeEventListener(PUBLISHING_EVENT, refresh);
+      window.removeEventListener('storage', storage);
+    };
+  }, [jobId]);
+
+  useEffect(() => {
+    if (job?.status !== 'pending') {
+      pendingRef.current = false;
+      return;
+    }
+    const timer = setInterval(() => setNow(Date.now()), 100);
+    return () => clearInterval(timer);
+  }, [job?.status]);
+
+  useEffect(() => {
+    if (job?.status === 'failed') failureHeading.current?.focus({ preventScroll: true });
+  }, [job?.status]);
+
+  function changeFile(file: FileMeta | null) {
+    setForm((current) => ({
+      ...current,
+      file,
+      title: current.title || file?.name.replace(/\.[^.]+$/, '') || '',
+      type:
+        file && (current.type === 'other' || current.type === classifyFile(current.file?.name || ''))
+          ? classifyFile(file.name)
+          : current.type,
+    }));
+    setErrors({});
+  }
+
+  function continueForm(event?: FormEvent) {
+    event?.preventDefault();
+    setErrors({});
+    if (source === 'file' && !form.file) {
+      setErrors({ general: 'Прикрепите тестовый файл.' });
       return;
     }
     if (source === 'link') {
-      const valid = safeUrl(url);
-      if (!valid) {
-        setError('Введите полный адрес, начинающийся с https:// или http://.');
+      const verifiedUrl = safeUrl(form.url);
+      if (!verifiedUrl) {
+        setErrors({ url: 'Введите полный адрес https:// или http:// без логина и пароля.' });
         return;
       }
-      setVerifiedUrl(valid);
-      setType('link');
-    } else if (source === 'article') {
-      if (!content.trim()) {
-        setError('Напишите текст статьи.');
-        return;
-      }
-      setType('article');
-    } else if (file) {
-      setType(classifyFile(file.name));
-      if (!title) setTitle(file.name.replace(/\.[^.]+$/, ''));
-    }
-    setStep(2);
+      setForm((current) => ({ ...current, verifiedUrl, type: 'link', step: 2 }));
+    } else update('step', 2);
   }
-  function finish(isDraft = false) {
-    setError('');
-    if (!title.trim()) {
-      setError('Введите название работы.');
+
+  function finish(draft = false, restored = form) {
+    if (pendingRef.current) return;
+    setErrors({});
+    if (!restored.title.trim()) {
+      setErrors({ title: article ? 'Введите заголовок статьи.' : 'Введите название работы.' });
+      titleInput.current?.focus();
+      return;
+    }
+    if (article && !articlePlainText(restored.content).trim()) {
+      setErrors({ content: 'Напишите текст статьи.' });
+      return;
+    }
+    if (!state.students.some((student) => student.id === restored.author)) {
+      setErrors({
+        author: restored.author
+          ? 'Выбранный автор больше не существует. Выберите другого.'
+          : 'Выберите автора.',
+      });
+      authorInput.current?.focus();
       return;
     }
     if (state.settings.lowStorage) {
-      setError('Недостаточно места — включён демонстрационный сценарий в разделе «Хранилище».');
+      setStorageBlocked(true);
       return;
     }
-    setDraft(isDraft);
-    setStep(3);
-    timer.current = setTimeout(() => {
-      if (!isDraft && scenario === 'missing-index') {
-        mutate((s) =>
-          logEvent(
-            s,
-            'Ошибка публикации · демо',
-            'Выбран сценарий отсутствующего index.html. Архив не распаковывался и не проверялся.',
-            'warning',
-          ),
-        );
-        setStep(5);
-        return;
-      }
-      let newId = '';
-      const success = mutate((s) => {
-        newId = createWork(s, {
-          title,
-          description,
-          type: source === 'article' ? 'article' : source === 'link' ? 'link' : type,
-          authors: [author],
-          groupId: group,
-          catalogId: catalog,
-          assignmentId: 'history-project',
-          team: false,
-          file: file || undefined,
-          content: source === 'article' ? content : '',
-          url: source === 'link' ? verifiedUrl : '',
-          owner: true,
-          draft: isDraft,
-        });
-        if (!isDraft) approveWorks(s, [newId]);
+    if (!catalogExists) {
+      setErrors({ general: 'Выбранный каталог больше не существует. Укажите другое расположение.' });
+      return;
+    }
+    try {
+      pendingRef.current = true;
+      const snapshot = { ...restored, source: article ? ('article' as const) : restored.source };
+      const publication = createPublication(mode, snapshot, draft);
+      setForm((current) => ({ ...current, activeJobId: publication.id }));
+      setJob(publication);
+      setNow(Date.now());
+      setParams((current) => {
+        const next = new URLSearchParams(current);
+        next.set('publication', publication.id);
+        return next;
       });
-      if (success) {
-        setDoneId(newId);
-        setStep(4);
-      } else {
-        setError('Не удалось добавить работу. Проверьте свободное место и повторите.');
-        setStep(2);
-      }
-    }, 1000);
+    } catch (reason) {
+      pendingRef.current = false;
+      setErrors({ general: reason instanceof Error ? reason.message : 'Не удалось подготовить публикацию.' });
+    }
   }
-  function format(mode: 'bold' | 'italic' | 'list' | 'heading') {
-    const el = editor.current;
-    if (!el) return;
-    const start = el.selectionStart,
-      end = el.selectionEnd;
-    const selected = content.slice(start, end) || 'текст';
-    const piece =
-      mode === 'bold'
-        ? `**${selected}**`
-        : mode === 'italic'
-          ? `_${selected}_`
-          : mode === 'list'
-            ? `\n- ${selected}`
-            : `\n## ${selected}`;
-    setContent(content.slice(0, start) + piece + content.slice(end));
-    requestAnimationFrame(() => {
-      el.focus();
-      el.setSelectionRange(start + piece.length, start + piece.length);
+
+  function backToForm(replaceSource = false) {
+    if (job) setForm({ ...job.form, activeJobId: '', step: replaceSource ? 1 : 2 });
+    setErrors({});
+    setParams((current) => {
+      const next = new URLSearchParams(current);
+      next.delete('publication');
+      return next;
     });
   }
+
+  if (storageBlocked) return <StorageErrorPage onReturn={() => setStorageBlocked(false)} />;
+  const progress =
+    job?.status === 'pending'
+      ? Math.max(0, Math.min(99, Math.round(((now - job.startedAt) / job.duration) * 100)))
+      : 100;
+  const completedUrl = job ? localLink(`/work/${job.id}`) : '';
+  const jobDestination =
+    job?.form.catalog && state.catalogs.some((item) => item.id === job.form.catalog)
+      ? `/catalog/${job.form.catalog}`
+      : '/library';
+  const catalogField = (
+    <Field label="Каталог (необязательно)">
+      <select value={form.catalog} onChange={(event) => update('catalog', event.target.value)}>
+        <option value="">Без каталога</option>
+        {!catalogExists && <option value={form.catalog}>Каталог больше не существует</option>}
+        {catalogList.map(({ catalog, path }) => (
+          <option value={catalog.id} key={catalog.id}>
+            {path}
+          </option>
+        ))}
+      </select>
+    </Field>
+  );
+  const authorField = (
+    <Field label="Автор" error={errors.author}>
+      <select
+        ref={authorInput}
+        value={form.author}
+        onChange={(event) => {
+          const author = state.students.find((student) => student.id === event.target.value);
+          setForm((current) => ({
+            ...current,
+            author: event.target.value,
+            group: author?.groupId || current.group,
+          }));
+          setErrors({});
+        }}
+      >
+        {!state.students.some((student) => student.id === form.author) && (
+          <option value={form.author}>Выберите автора</option>
+        )}
+        {state.students.map((student) => (
+          <option value={student.id} key={student.id}>
+            {student.name}
+          </option>
+        ))}
+      </select>
+    </Field>
+  );
+
   return (
-    <div className="page">
+    <div className="page add-work-page">
       <PageHeader
         title={article ? 'Новая статья' : 'Добавить работу'}
-        description="Загрузите тестовый файл, добавьте ссылку или напишите статью."
-        back={{ to: '/library', label: 'Все работы' }}
+        description={
+          article
+            ? 'Напишите текст прямо в облаке или вставьте готовый материал.'
+            : job
+              ? 'Демонстрационная публикация работы.'
+              : 'Загрузите файл, архив с проектом или добавьте внешнюю ссылку.'
+        }
       />
-      {step < 3 ? (
-        <div className="wizard">
+      {jobId && !job ? (
+        <Notice title="Публикация не найдена">
+          Запись могла быть очищена при сбросе демоданных.{' '}
+          <Button onClick={() => backToForm()}>Вернуться к форме</Button>
+        </Notice>
+      ) : job ? (
+        <section className="success-card publication-card">
+          <div className={'success-icon' + (job.status === 'failed' ? ' publication-failed' : '')}>
+            {job.status === 'pending' ? (
+              <LoaderCircle className="spin" size={28} />
+            ) : job.status === 'failed' ? (
+              <AlertTriangle size={28} />
+            ) : (
+              <Check size={28} />
+            )}
+          </div>
+          {job.status === 'pending' ? (
+            <>
+              <h2>{job.draft ? 'Сохраняем черновик' : 'Публикуем работу'}</h2>
+              <p>Подготавливаем локальную карточку. Проверки показаны в демонстрационном режиме.</p>
+              <ol className="publication-steps" aria-label="Этапы публикации">
+                <li className={progress >= 25 ? 'complete' : ''}>
+                  Сведения о работе {progress >= 25 && <Check size={14} />}
+                </li>
+                <li className={progress >= 55 ? 'complete' : ''}>
+                  Проверка содержимого · демо {progress >= 55 && <Check size={14} />}
+                </li>
+                <li className={progress >= 90 ? 'complete' : ''}>
+                  Подготовка карточки {progress >= 90 && <Check size={14} />}
+                </li>
+              </ol>
+              <progress max={100} value={progress} aria-label="Демонстрационная публикация" />
+              <p className="publication-progress">
+                {progress}% · Можно перейти в каталог: подготовка продолжится в этом браузере.
+              </p>
+              <div className="actions">
+                <Link className="button" to={jobDestination}>
+                  Вернуться в каталог
+                </Link>
+              </div>
+            </>
+          ) : job.status === 'failed' ? (
+            <>
+              <h2 ref={failureHeading} tabIndex={-1}>
+                Не удалось опубликовать
+              </h2>
+              <p>Сведения сохранены. Исправьте параметры и повторите публикацию.</p>
+              <Notice tone="danger" title={job.error}>
+                {job.error === 'Не найдена точка входа index.html'
+                  ? 'Это выбранный демонстрационный сценарий. Архив не распаковывался и не проверялся, его содержимое не выполнялось.'
+                  : 'Работа не добавлена. Введённые данные доступны при возврате к параметрам.'}
+              </Notice>
+              <div className="actions">
+                {!article && (
+                  <Button variant="primary" onClick={() => backToForm(true)}>
+                    Заменить источник
+                  </Button>
+                )}
+                <Button onClick={() => backToForm()}>Вернуться к параметрам</Button>
+                <Button onClick={() => finish(true, { ...job.form, activeJobId: '' })}>
+                  Сохранить как черновик
+                </Button>
+              </div>
+            </>
+          ) : (
+            <>
+              <h2>{job.draft ? 'Черновик сохранён' : 'Работа опубликована'}</h2>
+              <p>
+                {job.draft
+                  ? 'Сведения доступны в библиотеке.'
+                  : 'Демонстрационная карточка сохранена в этом браузере.'}
+              </p>
+              <div className="publication-address">
+                <label htmlFor="published-work-url">Адрес работы · демо</label>
+                <div>
+                  <input id="published-work-url" value={completedUrl} readOnly />
+                  <Button
+                    onClick={async () =>
+                      notify(
+                        (await copyText(completedUrl))
+                          ? 'Адрес работы скопирован.'
+                          : 'Не удалось скопировать адрес. Выделите его в поле.',
+                      )
+                    }
+                    icon={<Copy size={14} />}
+                  >
+                    Копировать
+                  </Button>
+                </div>
+              </div>
+              <ul className="publication-facts">
+                <li>
+                  <Check size={14} />
+                  Сведения сохранены локально
+                </li>
+                <li>
+                  <Check size={14} />
+                  Пользовательский код не исполнялся
+                </li>
+              </ul>
+              <p className="helper">
+                Содержимое файлов не сохраняется. На другом устройстве локальная карточка недоступна.
+              </p>
+              <div className="actions">
+                <Link className="button primary" to={`/work/${job.id}`}>
+                  Открыть работу
+                </Link>
+                <Link className="button" to={jobDestination}>
+                  В каталог
+                </Link>
+              </div>
+            </>
+          )}
+        </section>
+      ) : article ? (
+        <form
+          className="panel article-composer"
+          noValidate
+          onSubmit={(event) => {
+            event.preventDefault();
+            finish();
+          }}
+        >
+          <Field label="Заголовок" error={errors.title}>
+            <input
+              ref={titleInput}
+              value={form.title}
+              onChange={(event) => update('title', event.target.value)}
+              maxLength={160}
+              placeholder="Введите название статьи"
+              required
+            />
+          </Field>
+          <div className="form-grid">
+            {authorField}
+            {catalogField}
+          </div>
+          <ArticleEditor
+            value={form.content}
+            onChange={(value) => update('content', value)}
+            error={errors.content}
+          />
+          {errors.general && (
+            <p className="field-error" role="alert">
+              {errors.general}
+            </p>
+          )}
+          <div className="form-actions">
+            <Button type="button" onClick={() => finish(true)}>
+              Сохранить черновик
+            </Button>
+            <Button type="submit" variant="primary">
+              Опубликовать
+            </Button>
+          </div>
+        </form>
+      ) : (
+        <form
+          className="wizard"
+          noValidate
+          onSubmit={(event) => {
+            event.preventDefault();
+            if (step === 1) continueForm();
+            else finish();
+          }}
+        >
           <div className="wizard-steps" role="group" aria-label="Шаги добавления">
             <span className={step === 1 ? 'active' : ''}>
               {step > 1 ? <Check size={14} /> : '1'} Источник
@@ -156,125 +450,78 @@ export function AddWorkPage({ article = false }: { article?: boolean }) {
             <>
               <div className="source-tabs" role="group" aria-label="Источник работы">
                 <Button
+                  type="button"
                   className={source === 'file' ? 'active' : ''}
                   aria-pressed={source === 'file'}
-                  onClick={() => {
-                    setSource('file');
-                    setError('');
-                  }}
+                  onClick={() => update('source', 'file')}
                 >
                   Загрузить файл
                 </Button>
                 <Button
+                  type="button"
                   className={source === 'link' ? 'active' : ''}
                   aria-pressed={source === 'link'}
-                  onClick={() => {
-                    setSource('link');
-                    setError('');
-                  }}
+                  onClick={() => update('source', 'link')}
                 >
                   Добавить ссылку
                 </Button>
                 <Button
-                  className={source === 'article' ? 'active' : ''}
-                  aria-pressed={source === 'article'}
-                  onClick={() => {
-                    setSource('article');
-                    setError('');
-                  }}
+                  type="button"
+                  onClick={() =>
+                    navigate(
+                      '/article/new' + (form.catalog ? '?catalog=' + encodeURIComponent(form.catalog) : ''),
+                    )
+                  }
                 >
                   Написать статью
                 </Button>
               </div>
               {source === 'file' ? (
-                <FileDrop value={file} onChange={setFile} />
-              ) : source === 'link' ? (
-                <>
-                  <Field label="Адрес страницы" error={error}>
-                    <input
-                      type="url"
-                      maxLength={2000}
-                      placeholder="https://example.com/project"
-                      value={url}
-                      onChange={(e) => {
-                        setUrl(e.target.value);
-                        setVerifiedUrl('');
-                        setError('');
-                      }}
-                    />
-                  </Field>
-                  <Button
-                    onClick={() => {
-                      const checked = safeUrl(url);
-                      if (!checked)
-                        setError('Нужен корректный адрес https:// или http:// без логина и пароля.');
-                      else {
-                        setVerifiedUrl(checked);
-                        setError('');
-                      }
-                    }}
-                  >
-                    Проверить адрес
-                  </Button>
-                  {verifiedUrl && (
-                    <Notice title="Формат адреса корректен">
-                      {verifiedUrl}
-                      <p>Демо проверяет только формат. Сайт не запрашивается.</p>
-                    </Notice>
-                  )}
-                </>
+                <FileDrop value={form.file} onChange={changeFile} />
               ) : (
                 <>
-                  <Field label="Название статьи">
-                    <input
-                      maxLength={160}
-                      value={title}
-                      onChange={(e) => setTitle(e.target.value)}
-                      placeholder="Введите название статьи"
-                    />
-                  </Field>
-                  <div
-                    className="actions"
-                    style={{
-                      background: 'var(--bg)',
-                      padding: 8,
-                      border: '1px solid var(--line)',
-                      borderRadius: '6px 6px 0 0',
-                    }}
-                  >
-                    <Button variant="ghost" onClick={() => format('heading')} icon={<Type size={15} />}>
-                      Заголовок
-                    </Button>
+                  <div className="link-source-row">
+                    <Field label="Адрес страницы" error={errors.url}>
+                      <input
+                        type="url"
+                        maxLength={2000}
+                        placeholder="https://example.com/project"
+                        value={form.url}
+                        onChange={(event) => {
+                          setForm((current) => ({ ...current, url: event.target.value, verifiedUrl: '' }));
+                          setErrors({});
+                        }}
+                      />
+                    </Field>
                     <Button
-                      variant="ghost"
-                      aria-label="Полужирный текст"
-                      onClick={() => format('bold')}
-                      icon={<Bold size={15} />}
-                    />
-                    <Button
-                      variant="ghost"
-                      aria-label="Курсив"
-                      onClick={() => format('italic')}
-                      icon={<Italic size={15} />}
-                    />
-                    <Button variant="ghost" onClick={() => format('list')} icon={<List size={15} />}>
-                      Список
+                      type="button"
+                      onClick={() => {
+                        const checked = safeUrl(form.url);
+                        if (!checked)
+                          setErrors({
+                            url: 'Нужен корректный адрес https:// или http:// без логина и пароля.',
+                          });
+                        else {
+                          update('verifiedUrl', checked);
+                        }
+                      }}
+                    >
+                      Проверить адрес
                     </Button>
                   </div>
-                  <textarea
-                    ref={editor}
-                    aria-label="Содержание статьи"
-                    rows={13}
-                    maxLength={100000}
-                    value={content}
-                    onChange={(e) => setContent(e.target.value)}
-                    placeholder="Начните писать…"
-                    style={{ borderRadius: '0 0 6px 6px' }}
-                  />
-                  <p className="helper">
-                    {content.trim() ? content.trim().split(/\s+/).length : 0} слов · Форматирование
-                    поддерживает заголовки, выделение и списки. HTML отображается как текст.
-                  </p>
+                  {form.verifiedUrl && safeUrl(form.verifiedUrl) && (
+                    <div className="link-source-preview">
+                      <span className="link-preview-symbol" aria-hidden="true">
+                        <Globe size={26} />
+                      </span>
+                      <div>
+                        <strong>Внешняя ссылка</strong>
+                        <span>{new URL(form.verifiedUrl).hostname}</span>
+                        <small>✓ Формат адреса корректен · сайт не запрашивался</small>
+                      </div>
+                    </div>
+                  )}
+                  <p className="helper">В архиве сохранится карточка и ссылка на исходную страницу.</p>
                 </>
               )}
               <div className="intro">
@@ -289,59 +536,39 @@ export function AddWorkPage({ article = false }: { article?: boolean }) {
             <>
               <div className="selected-file">
                 <div>
-                  <strong>
-                    {source === 'file' ? file?.name : source === 'link' ? verifiedUrl : 'Новая статья'}
-                  </strong>
+                  <strong>{source === 'file' ? form.file?.name : form.verifiedUrl}</strong>
                   <small>
-                    {file && source === 'file'
-                      ? `${formatBytes(file.size)} · сохраняются только сведения`
+                    {source === 'file' && form.file
+                      ? `${formatBytes(form.file.size)} · сохраняются только сведения`
                       : 'Демонстрационный материал'}
                   </small>
                 </div>
-                <Button variant="ghost" onClick={() => setStep(1)}>
+                <Button type="button" variant="ghost" onClick={() => update('step', 1)}>
                   Изменить источник
                 </Button>
               </div>
               <div className="add-details">
                 <div>
-                  <Field label="Название работы" error={error}>
+                  <Field label="Название работы" error={errors.title}>
                     <input
-                      value={title}
-                      onChange={(e) => {
-                        setTitle(e.target.value);
-                        setError('');
-                      }}
+                      ref={titleInput}
+                      value={form.title}
+                      onChange={(event) => update('title', event.target.value)}
                       required
                       maxLength={160}
                       placeholder="Название учебного проекта"
                     />
                   </Field>
-                  <div className="form-grid">
-                    <Field label="Автор">
-                      <select value={author} onChange={(e) => setAuthor(e.target.value)}>
-                        {state.students.map((s) => (
-                          <option value={s.id} key={s.id}>
-                            {s.name}
-                          </option>
-                        ))}
-                      </select>
-                    </Field>
-                    <Field label="Группа">
-                      <select value={group} onChange={(e) => setGroup(e.target.value)}>
-                        {state.groups.map((g) => (
-                          <option value={g.id} key={g.id}>
-                            {g.name}
-                          </option>
-                        ))}
-                      </select>
-                    </Field>
-                  </div>
-                  <Field label="Каталог (необязательно)">
-                    <select value={catalog} onChange={(e) => setCatalog(e.target.value)}>
-                      <option value="">Без каталога</option>
-                      {state.catalogs.map((c) => (
-                        <option value={c.id} key={c.id}>
-                          {c.name}
+                  {authorField}
+                  {catalogField}
+                  <Field label="Группа">
+                    <select value={form.group} onChange={(event) => update('group', event.target.value)}>
+                      {!state.groups.some((group) => group.id === form.group) && (
+                        <option value={form.group}>Выберите группу</option>
+                      )}
+                      {state.groups.map((group) => (
+                        <option value={group.id} key={group.id}>
+                          {group.name}
                         </option>
                       ))}
                     </select>
@@ -349,20 +576,20 @@ export function AddWorkPage({ article = false }: { article?: boolean }) {
                   <Field label="Тип работы">
                     <select
                       disabled={source !== 'file'}
-                      value={source === 'article' ? 'article' : source === 'link' ? 'link' : type}
-                      onChange={(e) => setType(e.target.value as WorkType)}
+                      value={source === 'link' ? 'link' : form.type}
+                      onChange={(event) => update('type', event.target.value as WorkType)}
                     >
-                      {workTypes.map((t) => (
-                        <option key={t} value={t}>
-                          {typeLabels[t]}
+                      {workTypes.map((type) => (
+                        <option key={type} value={type}>
+                          {typeLabels[type]}
                         </option>
                       ))}
                     </select>
                   </Field>
                   <Field label="Описание">
                     <textarea
-                      value={description}
-                      onChange={(e) => setDescription(e.target.value)}
+                      value={form.description}
+                      onChange={(event) => update('description', event.target.value)}
                       rows={4}
                       maxLength={8000}
                       placeholder="Кратко опишите работу"
@@ -370,130 +597,55 @@ export function AddWorkPage({ article = false }: { article?: boolean }) {
                   </Field>
                 </div>
                 <aside className="add-preview">
-                  <h3 style={{ fontSize: 13, marginBottom: 12 }}>Предварительный просмотр</h3>
-                  <Cover work={{ title: title || 'Новая работа', type, cover: 'generic' }} />
-                  <Notice title="Только метаданные">
-                    Загружаемый код не исполняется. Для пользовательских файлов доступна карточка со
-                    сведениями, без активного предпросмотра.
-                  </Notice>
+                  <h3>Предварительный просмотр</h3>
+                  <Cover
+                    work={{
+                      title: form.title || 'Новая работа',
+                      type: source === 'link' ? 'link' : form.type,
+                      cover: 'generic',
+                    }}
+                  />
+                  <p className="helper">
+                    Демо: загруженный файл не исполняется. Будет создана карточка со сведениями.
+                  </p>
                 </aside>
               </div>
+              {source === 'file' && (
+                <Field
+                  label="Демонстрационный сценарий"
+                  hint="Выберите подготовленный результат публикации. Содержимое файла не проверяется."
+                >
+                  <select
+                    value={form.scenario}
+                    onChange={(event) => update('scenario', event.target.value as ComposerDraft['scenario'])}
+                  >
+                    <option value="success">Успешная публикация</option>
+                    <option value="missing-index">Ошибка: отсутствует index.html · демо</option>
+                  </select>
+                </Field>
+              )}
             </>
           )}
-          {step === 2 && (
-            <Field
-              label="Демонстрационный сценарий"
-              hint="Выберите подготовленный результат публикации. Содержимое файла не проверяется."
-            >
-              <select
-                value={scenario}
-                onChange={(event) => setScenario(event.target.value as 'success' | 'missing-index')}
-              >
-                <option value="success">Успешная публикация</option>
-                <option value="missing-index">Ошибка: отсутствует index.html · демо</option>
-              </select>
-            </Field>
-          )}
-          {error && source !== 'link' && (
+          {errors.general && (
             <p role="alert" className="field-error">
-              {error}
+              {errors.general}
             </p>
           )}
           <div className="form-actions">
             {step === 1 ? (
-              <Link className="button" to="/library">
+              <Link className="button" to={destination}>
                 Отмена
               </Link>
             ) : (
-              <Button onClick={() => setStep(1)}>Назад</Button>
-            )}
-            <div className="actions">
-              {step === 2 && <Button onClick={() => finish(true)}>Сохранить черновик</Button>}
-              <Button variant="primary" onClick={() => (step === 1 ? continueForm() : finish())}>
-                {step === 1 ? 'Продолжить' : 'Добавить и опубликовать'}
+              <Button type="button" onClick={() => update('step', 1)}>
+                Назад
               </Button>
-            </div>
-          </div>
-        </div>
-      ) : step === 3 ? (
-        <div className="success-card">
-          <div className="success-icon">
-            <LoaderCircle className="spin" size={28} />
-          </div>
-          <h2>{draft ? 'Сохраняем черновик' : 'Публикуем работу · демо'}</h2>
-          <p>Подготавливаем локальную карточку. Внешние проверки не выполняются.</p>
-          <div
-            className="storage-meter"
-            style={{ marginTop: 30 }}
-            role="progressbar"
-            aria-label="Демонстрационная публикация"
-            aria-valuenow={65}
-            aria-valuemin={0}
-            aria-valuemax={100}
-          >
-            <span style={{ width: '65%' }} />
-          </div>
-        </div>
-      ) : step === 5 ? (
-        <div className="success-card">
-          <div className="success-icon" style={{ background: 'var(--danger-soft)', color: 'var(--danger)' }}>
-            <AlertTriangle size={28} />
-          </div>
-          <h2 ref={failureHeading} tabIndex={-1} style={{ outline: 'none' }}>
-            Не удалось опубликовать
-          </h2>
-          <p>Подготовленный пример ошибки публикации.</p>
-          <Notice tone="danger" title="Не найдена точка входа index.html">
-            Это выбранный демонстрационный сценарий. Архив не распаковывался и не проверялся, его содержимое
-            не выполнялось.
-          </Notice>
-          <p>
-            Работа не добавлена в библиотеку. Можно заменить источник, изменить сценарий или сохранить
-            сведения как черновик.
-          </p>
-          <div className="actions">
-            <Button
-              variant="primary"
-              onClick={() => {
-                setError('');
-                setStep(1);
-              }}
-            >
-              Заменить источник
+            )}
+            <Button type="submit" variant="primary">
+              {step === 1 ? 'Продолжить' : 'Добавить и опубликовать'}
             </Button>
-            <Button
-              onClick={() => {
-                setError('');
-                setStep(2);
-              }}
-            >
-              Вернуться к параметрам
-            </Button>
-            <Button onClick={() => finish(true)}>Сохранить как черновик</Button>
           </div>
-        </div>
-      ) : (
-        <div className="success-card">
-          <div className="success-icon">
-            <Check size={28} />
-          </div>
-          <h2>{draft ? 'Черновик сохранён' : 'Работа добавлена в демобиблиотеку'}</h2>
-          <p>
-            {draft ? 'Вернитесь к работе через список библиотеки.' : 'Сведения сохранены в этом браузере.'}
-          </p>
-          <Notice title="Демонстрационная публикация">
-            Реального размещения файлов и проверки безопасности не было. Выбранный файл не сохранялся и не
-            запускался.
-          </Notice>
-          <div className="actions">
-            <Link className="button primary" to={`/work/${doneId}`}>
-              Открыть работу
-            </Link>
-            <Link className="button" to="/library">
-              В библиотеку
-            </Link>
-          </div>
-        </div>
+        </form>
       )}
     </div>
   );

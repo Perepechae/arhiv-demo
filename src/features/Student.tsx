@@ -1,14 +1,13 @@
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
-import { ArrowLeft, ArrowRight, Check, Copy, Download, Eye, EyeOff, LogOut } from 'lucide-react';
+import { ArrowLeft, Copy, Download, Eye, EyeOff } from 'lucide-react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
-import { Button, EmptyState, Field, FileDrop, Notice, PageHeader, Status } from '../components/ui';
+import { Button, EmptyState, Field, FileDrop, Notice, PageHeader } from '../components/ui';
 import { copyText, localLink } from '../data/clipboard';
 import {
   addVersion,
   classifyFile,
   createWork,
   downloadText,
-  formatDate,
   id as makeId,
   logEvent,
 } from '../data/operations';
@@ -22,39 +21,15 @@ import {
   workTypes,
 } from '../data/schema';
 import { useStore } from '../data/store';
+import {
+  clearStudentSession,
+  readStudentSession,
+  writeStudentSession,
+  type DemoSession,
+} from '../data/student-session';
 import './reception.css';
 
-type DemoSession = { assignmentId: string; studentId: string; login: string; code: string };
 type Outcome = 'new' | 'team' | 'join' | 'update';
-const SESSION_KEY = 'arhiv-demo:student';
-const testFile: FileMeta = {
-  name: 'demo-project.zip',
-  size: 1048576,
-  type: 'application/zip',
-  digest: 'd'.repeat(64),
-};
-
-function readSession(assignmentId: string): DemoSession | null {
-  try {
-    const saved: unknown = JSON.parse(sessionStorage.getItem(SESSION_KEY) || 'null');
-    if (
-      saved &&
-      typeof saved === 'object' &&
-      'assignmentId' in saved &&
-      saved.assignmentId === assignmentId &&
-      'studentId' in saved &&
-      typeof saved.studentId === 'string' &&
-      'login' in saved &&
-      typeof saved.login === 'string' &&
-      'code' in saved &&
-      typeof saved.code === 'string'
-    )
-      return saved as DemoSession;
-  } catch {
-    /* Optional local demo session; a disabled browser store must not block the form. */
-  }
-  return null;
-}
 
 function createDemoStudent(name: string, groupId: string): Student {
   const token = crypto.randomUUID().slice(0, 8);
@@ -75,17 +50,7 @@ function createDemoStudent(name: string, groupId: string): Student {
   };
 }
 
-function StudentFrame({
-  base,
-  session,
-  onLogout,
-  children,
-}: {
-  base: string;
-  session: DemoSession | null;
-  onLogout: () => void;
-  children: ReactNode;
-}) {
+function StudentFrame({ base, children }: { base: string; children: ReactNode }) {
   const { storageWarning } = useStore();
   return (
     <div className="student-layout">
@@ -95,11 +60,6 @@ function StudentFrame({
         </Link>
         <div className="student-header-actions">
           <span className="student-demo-label">Демонстрационная версия</span>
-          {session && (
-            <Button variant="ghost" onClick={onLogout} icon={<LogOut size={15} />}>
-              Выйти
-            </Button>
-          )}
         </div>
       </header>
       <main id="main-content" className="student-main">
@@ -127,6 +87,58 @@ function StudentError({ title, children, base }: { title: string; children: Reac
   );
 }
 
+function StudentFailure({
+  title,
+  message,
+  retryLabel,
+  onRetry,
+}: {
+  title: string;
+  message: string;
+  retryLabel: string;
+  onRetry: () => void;
+}) {
+  const content = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const heading = content.current?.querySelector('h1');
+    heading?.setAttribute('tabindex', '-1');
+    heading?.focus();
+  }, []);
+  return (
+    <div ref={content} className="student-result">
+      <PageHeader title={title} />
+      <Notice tone="danger">
+        <span role="alert">{message}</span>
+      </Notice>
+      <div className="student-bottom-actions">
+        <Button onClick={onRetry}>{retryLabel}</Button>
+      </div>
+    </div>
+  );
+}
+
+function StudentProgress({ name, label, onCancel }: { name: string; label: string; onCancel: () => void }) {
+  const [progress, setProgress] = useState(0);
+  useEffect(() => {
+    const started = Date.now();
+    const timer = setInterval(() => setProgress(Math.min(95, Math.floor((Date.now() - started) / 8))), 80);
+    return () => clearInterval(timer);
+  }, []);
+  return (
+    <section className="student-upload-progress" role="status">
+      <strong>{name}</strong>
+      <p>Подготавливаем локальную запись… {progress}%</p>
+      <progress
+        value={progress}
+        max={100}
+        aria-label={label}
+        aria-valuetext={`${progress}% · демонстрация`}
+      />
+      <Button onClick={onCancel}>Отменить</Button>
+    </section>
+  );
+}
+
 function StudentEntry({ assignment, base }: { assignment: Assignment; base: string }) {
   const canJoin = assignment.joinAllowed && assignment.mode !== 'individual';
   const anyAction = assignment.newAllowed || assignment.updatesAllowed || canJoin;
@@ -140,31 +152,43 @@ function StudentEntry({ assignment, base }: { assignment: Assignment; base: stri
       />
       <div className="student-options">
         {assignment.newAllowed && (
-          <Link className="student-option" to={`${base}/new`}>
-            <span>
-              <strong>Сдать новую работу</strong>
-              <small>Первая сдача по этому заданию.</small>
-            </span>
-            <ArrowRight size={18} />
-          </Link>
+          <section className="student-option">
+            <h2>Сдать новую работу</h2>
+            <p>Первая сдача по этому заданию.</p>
+            <Link
+              className="button primary"
+              to={`${base}/new`}
+              aria-label="Сдать новую работу — перейти к сдаче"
+            >
+              Перейти к сдаче
+            </Link>
+          </section>
         )}
         {assignment.updatesAllowed && (
-          <Link className="student-option" to={`${base}/update`}>
-            <span>
-              <strong>Обновить существующую работу</strong>
-              <small>Загрузить исправления по своему логину и коду.</small>
-            </span>
-            <ArrowRight size={18} />
-          </Link>
+          <section className="student-option">
+            <h2>Обновить существующую работу</h2>
+            <p>Загрузить исправления по своему логину и коду.</p>
+            <Link
+              className="button secondary"
+              to={`${base}/update`}
+              aria-label="Обновить существующую работу — продолжить"
+            >
+              Продолжить
+            </Link>
+          </section>
         )}
         {canJoin && (
-          <Link className="student-option" to={`${base}/join`}>
-            <span>
-              <strong>Присоединиться к групповой работе</strong>
-              <small>По приглашению создателя команды.</small>
-            </span>
-            <ArrowRight size={18} />
-          </Link>
+          <section className="student-option">
+            <h2>Присоединиться к групповой работе</h2>
+            <p>По приглашению создателя команды.</p>
+            <Link
+              className="button secondary"
+              to={`${base}/join`}
+              aria-label="Присоединиться к групповой работе"
+            >
+              Присоединиться
+            </Link>
+          </section>
         )}
       </div>
       {!anyAction && (
@@ -172,13 +196,9 @@ function StudentEntry({ assignment, base }: { assignment: Assignment; base: stri
           Все действия временно отключены владельцем.
         </Notice>
       )}
-      <Notice title="Демонстрационный режим">
-        Используйте вымышленное имя и тестовый файл. Эта форма показывает работу будущего сервиса; настоящей
-        авторизации и серверной проверки здесь нет.
+      <Notice title="Доступ по ссылке">
+        Вы видите только свою работу или приглашённую команду. Демо: используйте вымышленные данные.
       </Notice>
-      <Link className="student-help-link" to={`${base}/help`}>
-        Как восстановить доступ
-      </Link>
     </>
   );
 }
@@ -197,10 +217,12 @@ function StudentNew({
   const [groupId, setGroupId] = useState('');
   const [title, setTitle] = useState('');
   const [type, setType] = useState<WorkType>('site');
+  const [typeChosen, setTypeChosen] = useState(false);
   const [team, setTeam] = useState(assignment.mode === 'team');
   const [file, setFile] = useState<FileMeta | null>(null);
   const [note, setNote] = useState('');
   const [errors, setErrors] = useState<Record<string, string>>({});
+  const [failure, setFailure] = useState('');
   const [busy, setBusy] = useState(false);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   useEffect(
@@ -218,7 +240,12 @@ function StudentNew({
 
   function chooseFile(value: FileMeta | null) {
     setFile(value);
-    if (value) setType(classifyFile(value.name));
+    if (value && !typeChosen) {
+      const detected = classifyFile(value.name);
+      // An archive can contain a static site: attaching it must not overwrite
+      // the format selected by the student.
+      if (detected !== 'archive') setType(detected);
+    }
   }
   function submit(event: FormEvent) {
     event.preventDefault();
@@ -255,15 +282,6 @@ function StudentNew({
             file,
             catalogId: current.catalogId,
           });
-          draft.notifications.unshift({
-            id: makeId('notice'),
-            title: 'Получена новая тестовая работа',
-            detail: title.trim(),
-            date: new Date().toISOString(),
-            read: false,
-            level: 'info',
-          });
-          draft.notifications = draft.notifications.slice(0, 200);
         } catch (error) {
           failure = error instanceof Error ? error.message : 'Не удалось сохранить работу.';
           throw error;
@@ -276,7 +294,7 @@ function StudentNew({
           workId,
           team ? 'team' : 'new',
         );
-      else setErrors({ submit: failure || 'Не удалось сохранить работу. Попробуйте ещё раз.' });
+      else setFailure(failure || 'Не удалось сохранить работу. Попробуйте ещё раз.');
     }, 750);
   }
 
@@ -287,29 +305,32 @@ function StudentNew({
           title="Отправляем работу"
           description="Демонстрация сохранения сведений — файл никуда не передаётся."
         />
-        <section className="student-upload-progress" role="status">
-          <strong>{file?.name}</strong>
-          <progress value={65} max={100} aria-label="Сохранение демонстрационной работы" />
-          <p>Подготавливаем локальную запись…</p>
-        </section>
-        <Button
-          onClick={() => {
+        <StudentProgress
+          name={file?.name || 'Тестовый файл'}
+          label="Сохранение демонстрационной работы"
+          onCancel={() => {
             if (timer.current) clearTimeout(timer.current);
             setBusy(false);
           }}
-        >
-          Отменить
-        </Button>
+        />
       </>
+    );
+  if (failure)
+    return (
+      <StudentFailure
+        title="Не удалось загрузить файл"
+        message={failure}
+        retryLabel="Повторить"
+        onRetry={() => setFailure('')}
+      />
     );
   return (
     <>
       <PageHeader
         title={team ? 'Создать групповую работу' : 'Сдать новую работу'}
         description="Заполните данные и прикрепите тестовый файл."
-        back={{ to: base, label: assignment.title }}
       />
-      <form className="student-form" onSubmit={submit} noValidate>
+      <form className="student-form student-new-form" onSubmit={submit} noValidate>
         <div className="form-grid">
           <Field label="ФИО (вымышленное) *" error={errors.name}>
             <input
@@ -350,7 +371,13 @@ function StudentNew({
         </Field>
         <div className="form-grid">
           <Field label="Тип работы">
-            <select value={type} onChange={(event) => setType(event.target.value as WorkType)}>
+            <select
+              value={type}
+              onChange={(event) => {
+                setType(event.target.value as WorkType);
+                setTypeChosen(true);
+              }}
+            >
               {workTypes
                 .filter((item) => item !== 'link')
                 .map((item) => (
@@ -371,44 +398,28 @@ function StudentNew({
             </select>
           </Field>
         </div>
-        <FileDrop value={file} onChange={chooseFile} />
+        <FileDrop
+          value={file}
+          onChange={chooseFile}
+          onError={(message) => {
+            setFile(null);
+            setFailure(message);
+          }}
+        />
         {errors.file && (
           <p role="alert" className="field-error">
             {errors.file}
           </p>
         )}
-        <Button
-          type="button"
-          variant="ghost"
-          onClick={() => {
-            setFile({ ...testFile });
-            setType('site');
-          }}
-        >
-          Использовать тестовый файл
-        </Button>
         <Field label="Комментарий к работе">
-          <textarea
+          <input
             value={note}
             onChange={(event) => setNote(event.target.value)}
             maxLength={2000}
-            rows={3}
             placeholder="Что важно знать о вашей работе"
           />
         </Field>
-        {errors.submit && (
-          <Notice tone="danger" title="Работа не отправлена">
-            <span role="alert">{errors.submit}</span>
-          </Notice>
-        )}
-        <Notice>
-          Демонстрационный режим: сохраняются только сведения о файле. Работа появится во входящих с пометкой
-          «Проверяется»; реальное сканирование не выполняется.
-        </Notice>
         <div className="student-bottom-actions">
-          <Link className="button secondary" to={base}>
-            Отмена
-          </Link>
           <Button type="submit" variant="primary">
             {team ? 'Создать групповую работу' : 'Отправить работу'}
           </Button>
@@ -441,7 +452,7 @@ function StudentLogin({
         item.code === code.trim(),
     );
     if (!student) {
-      setError('Проверьте логин и личный код. Для примера можно использовать демодоступ ниже.');
+      setError('Проверьте логин и личный код и попробуйте снова.');
       return;
     }
     if (student.revoked) {
@@ -450,13 +461,18 @@ function StudentLogin({
     }
     onLogin({ assignmentId: assignment.id, studentId: student.id, login: student.login, code: student.code });
   }
+  if (error)
+    return (
+      <StudentFailure
+        title={error.startsWith('Доступ больше') ? 'Доступ больше не действует' : 'Не удалось войти'}
+        message={error}
+        retryLabel="Попробовать снова"
+        onRetry={() => setError('')}
+      />
+    );
   return (
     <>
-      <PageHeader
-        title="Обновить работу"
-        description="Введите свои демонстрационные логин и код."
-        back={{ to: base, label: assignment.title }}
-      />
+      <PageHeader title="Обновить работу" description="Введите свои демонстрационные логин и код." />
       <form className="student-form" onSubmit={submit} noValidate>
         <Field label="Ваш логин">
           <input
@@ -488,11 +504,6 @@ function StudentLogin({
             icon={visible ? <EyeOff size={17} /> : <Eye size={17} />}
           />
         </div>
-        {error && (
-          <Notice tone="danger" title="Не удалось войти">
-            <span role="alert">{error}</span>
-          </Notice>
-        )}
         <div className="student-bottom-actions">
           <Button type="submit" variant="primary">
             Продолжить
@@ -505,17 +516,6 @@ function StudentLogin({
           Логин: <strong>demo-1</strong>. Код: <strong>DEMO-2026</strong>. Это учебный пример, он не защищает
           реальные данные.
         </Notice>
-        <Button
-          type="button"
-          variant="ghost"
-          onClick={() => {
-            setLogin('demo-1');
-            setCode('DEMO-2026');
-            setError('');
-          }}
-        >
-          Заполнить демодоступ
-        </Button>
       </form>
     </>
   );
@@ -543,6 +543,7 @@ function StudentUpdate({
   const [file, setFile] = useState<FileMeta | null>(null);
   const [note, setNote] = useState('');
   const [error, setError] = useState('');
+  const [failure, setFailure] = useState('');
   const [busy, setBusy] = useState(false);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   useEffect(
@@ -609,15 +610,6 @@ function StudentUpdate({
               'Демонстрационный сценарий: недостаточно места. Повторите после отключения сценария в хранилище.',
             );
           addVersion(draft, work.id, session.studentId, file, note || 'Обновление тестовой работы');
-          draft.notifications.unshift({
-            id: makeId('notice'),
-            title: 'Получена новая версия',
-            detail: work.title,
-            date: new Date().toISOString(),
-            read: false,
-            level: 'info',
-          });
-          draft.notifications = draft.notifications.slice(0, 200);
         } catch (problem) {
           failure = problem instanceof Error ? problem.message : 'Не удалось сохранить обновление.';
           throw problem;
@@ -625,16 +617,47 @@ function StudentUpdate({
       });
       setBusy(false);
       if (success) onComplete(session, work.id, 'update');
-      else setError(failure || 'Не удалось сохранить обновление.');
+      else setFailure(failure || 'Не удалось сохранить обновление.');
     }, 650);
+  }
+
+  if (busy)
+    return (
+      <>
+        <PageHeader
+          title="Отправляем новую версию"
+          description="Демо: сохраняем сведения о файле в этом браузере."
+        />
+        <StudentProgress
+          name={file?.name || 'Тестовый файл'}
+          label="Сохранение новой версии"
+          onCancel={() => {
+            if (timer.current) clearTimeout(timer.current);
+            setBusy(false);
+          }}
+        />
+      </>
+    );
+  if (failure) {
+    const duplicate = failure.includes('уже был отправлен');
+    return (
+      <StudentFailure
+        title={duplicate ? 'Этот файл уже был отправлен' : 'Не удалось загрузить файл'}
+        message={failure}
+        retryLabel={duplicate ? 'Выбрать другой файл' : 'Повторить'}
+        onRetry={() => {
+          if (duplicate) setFile(null);
+          setFailure('');
+        }}
+      />
+    );
   }
 
   return (
     <>
       <PageHeader
-        title="Загрузить новую версию"
-        description="Обновления относятся только к выбранной вашей работе."
-        back={{ to: base, label: assignment.title }}
+        title={mayUpdate ? 'Загрузить новую версию' : 'Обновления закрыты'}
+        description={mayUpdate ? 'Обновления относятся только к выбранной вашей работе.' : undefined}
       />
       {owned.length > 1 && (
         <Field label="Ваша работа">
@@ -655,10 +678,12 @@ function StudentUpdate({
           </select>
         </Field>
       )}
-      <Notice title={work.title}>
-        {work.number} · {groupNameForStudent(state.groups, work.groupId)} · текущая версия{' '}
-        {work.versions.find((version) => version.id === work.activeVersion)?.number || 1}
-      </Notice>
+      {mayUpdate && (
+        <Notice title={work.title}>
+          {work.number} · {groupNameForStudent(state.groups, work.groupId)} · текущая версия{' '}
+          {work.versions.find((version) => version.id === work.activeVersion)?.number || 1}
+        </Notice>
+      )}
       {!mayUpdate ? (
         <>
           <Notice
@@ -675,40 +700,24 @@ function StudentUpdate({
         </>
       ) : (
         <form className="student-form" onSubmit={submit} noValidate>
-          <FileDrop value={file} onChange={setFile} />
-          <Button
-            type="button"
-            variant="ghost"
-            disabled={busy}
-            onClick={() =>
-              setFile({
-                name: 'demo-project-v2.zip',
-                size: 1258291,
-                type: 'application/zip',
-                digest: 'e'.repeat(64),
-              })
-            }
-          >
-            Использовать тестовое обновление
-          </Button>
+          <FileDrop
+            value={file}
+            onChange={setFile}
+            onError={(message) => {
+              setFile(null);
+              setFailure(message);
+            }}
+          />
           <Field label="Что изменилось">
-            <textarea
+            <input
               value={note}
               onChange={(event) => setNote(event.target.value)}
-              rows={3}
               maxLength={2000}
               placeholder="Кратко опишите исправления"
             />
           </Field>
           {error && (
-            <Notice
-              tone="danger"
-              title={
-                error.includes('уже был отправлен')
-                  ? 'Этот файл уже был отправлен'
-                  : 'Обновление не отправлено'
-              }
-            >
+            <Notice tone="danger" title="Обновление не отправлено">
               <span role="alert">{error}</span>
             </Notice>
           )}
@@ -716,37 +725,13 @@ function StudentUpdate({
             Новая версия станет основной после демонстрации проверки и решения владельца. Содержимое вашего
             файла не запускается.
           </Notice>
-          {busy && (
-            <div role="status" className="student-upload-progress">
-              <progress aria-label="Сохранение новой версии" />
-              <span>Сохраняем сведения в этом браузере…</span>
-            </div>
-          )}
           <div className="student-bottom-actions">
-            <Button type="submit" variant="primary" disabled={busy}>
-              {busy ? 'Сохраняем…' : 'Отправить обновление'}
+            <Button type="submit" variant="primary">
+              Отправить обновление
             </Button>
-            <Link className="button secondary" to={base}>
-              Отмена
-            </Link>
           </div>
         </form>
       )}
-      <details className="student-own-history">
-        <summary>Мои версии ({work.versions.length})</summary>
-        <ul>
-          {work.versions.map((version) => (
-            <li key={version.id}>
-              <div>
-                <strong>Версия {version.number}</strong>
-                <small>{formatDate(version.date)}</small>
-                <p>{version.note}</p>
-              </div>
-              <Status status={version.status} />
-            </li>
-          ))}
-        </ul>
-      </details>
     </>
   );
 }
@@ -799,9 +784,9 @@ function StudentJoin({
         По этому заданию нельзя присоединяться к групповым работам.
       </StudentError>
     );
-  if (target && !target.joinAllowed && params.get('work'))
+  if (target && !target.joinAllowed)
     return (
-      <StudentError title="Команда уже закрыта" base={base}>
+      <StudentError title="Команда закрыта" base={base}>
         Присоединение к этой групповой работе отключено владельцем. Файлы команды сохраняются, новые участники
         сейчас не принимаются.
       </StudentError>
@@ -869,7 +854,6 @@ function StudentJoin({
       <PageHeader
         title="Присоединиться к работе"
         description="Введите приглашение и свои вымышленные данные."
-        back={{ to: base, label: assignment.title }}
       />
       <form className="student-form" onSubmit={submit} noValidate>
         <Field label="Приглашение или номер работы *" error={errors.invitation}>
@@ -882,11 +866,6 @@ function StudentJoin({
             aria-invalid={Boolean(errors.invitation)}
           />
         </Field>
-        {target && (
-          <Notice title={target.title}>
-            {target.number} · {target.joinAllowed ? 'Присоединение открыто' : 'Присоединение закрыто'}
-          </Notice>
-        )}
         <Field label="ФИО (вымышленное) *" error={errors.name}>
           <input
             value={name}
@@ -914,8 +893,8 @@ function StudentJoin({
         </Field>
         {currentStudent && (
           <p className="helper">
-            Вы присоединяетесь под своим демонстрационным логином. Чтобы показать другого ученика, нажмите
-            «Выйти» вверху.
+            Вы присоединяетесь под своим демонстрационным логином. Чтобы показать другого ученика, вернитесь к
+            заданию по логотипу ARHIV.
           </p>
         )}
         <Notice title="Свои данные — одна общая работа">
@@ -930,12 +909,8 @@ function StudentJoin({
           <Button type="submit" variant="primary">
             Присоединиться
           </Button>
-          <Link className="button secondary" to={base}>
-            Отмена
-          </Link>
         </div>
       </form>
-      <p className="helper">Для исходного демопримера используйте номер ARH-001042.</p>
     </>
   );
 }
@@ -965,6 +940,16 @@ function StudentCredentials({
           ? 'Групповая работа создана'
           : 'Работа отправлена';
   const invitation = localLink(`${base}/join?work=${encodeURIComponent(work.id)}`);
+  const canInvite =
+    work.team &&
+    work.authors[0] === session.studentId &&
+    work.joinAllowed &&
+    state.assignments.some((assignment) => assignment.id === work.assignmentId && assignment.joinAllowed);
+  const credentialsNotice = (
+    <Notice title="Не используйте здесь настоящие пароли">
+      Данные доступа относятся только к этому демопримеру. После сброса демоданных они перестанут действовать.
+    </Notice>
+  );
   async function copy(value: string, label: string) {
     notify(
       (await copyText(value))
@@ -974,9 +959,6 @@ function StudentCredentials({
   }
   return (
     <>
-      <span className="reception-success-icon" aria-hidden="true">
-        <Check size={24} />
-      </span>
       <PageHeader
         title={title}
         description={
@@ -985,12 +967,28 @@ function StudentCredentials({
             : 'Сведения сохранены в этом браузере.'
         }
       />
-      <Notice title={work.title}>
-        {work.number} ·{' '}
-        {outcome === 'join'
-          ? 'Вы добавлены в состав команды.'
-          : 'Работа появится у владельца во входящих. Настоящая проверка не выполнялась.'}
-      </Notice>
+      {outcome !== 'team' && (
+        <Notice title={work.title}>
+          {work.number} ·{' '}
+          {outcome === 'join'
+            ? 'Вы добавлены в состав команды.'
+            : 'Работа появится у владельца во входящих. Настоящая проверка не выполнялась.'}
+        </Notice>
+      )}
+      {outcome === 'team' && canInvite && (
+        <div className="student-team-invitation">
+          <Field label="Приглашение в команду">
+            <input value={invitation} readOnly onFocus={(event) => event.target.select()} />
+          </Field>
+          <Button variant="primary" icon={<Copy size={15} />} onClick={() => void copy(invitation, 'Адрес')}>
+            Скопировать приглашение
+          </Button>
+          <p className="helper">
+            Ссылка для показа сценария в этом браузере. Созданные локально команды не синхронизируются с
+            другими устройствами.
+          </p>
+        </div>
+      )}
       {outcome !== 'update' && (
         <>
           <div className="student-credential-row">
@@ -1026,14 +1024,10 @@ function StudentCredentials({
               icon={<Copy size={17} />}
             />
           </div>
+          {outcome === 'new' && credentialsNotice}
           <div className="actions student-credential-actions">
             <Button
-              icon={<Copy size={15} />}
-              onClick={() => void copy(`Логин: ${login}\nКод: ${code}`, 'Данные')}
-            >
-              Скопировать данные
-            </Button>
-            <Button
+              variant="primary"
               icon={<Download size={15} />}
               onClick={() =>
                 downloadText(
@@ -1045,34 +1039,16 @@ function StudentCredentials({
               Сохранить данные доступа
             </Button>
           </div>
-          <Notice title="Не используйте здесь настоящие пароли">
-            Данные доступа относятся только к этому демопримеру. После сброса демоданных они перестанут
-            действовать.
-          </Notice>
+          {outcome !== 'new' && credentialsNotice}
         </>
       )}
-      {work.team && work.joinAllowed && (outcome === 'team' || outcome === 'join') && (
-        <div className="student-team-invitation">
-          <Field label="Приглашение в команду">
-            <input value={invitation} readOnly onFocus={(event) => event.target.select()} />
-          </Field>
-          <Button icon={<Copy size={15} />} onClick={() => void copy(invitation, 'Адрес')}>
-            Скопировать приглашение
-          </Button>
-          <p className="helper">
-            Ссылка для показа сценария в этом браузере. Созданные локально команды не синхронизируются с
-            другими устройствами.
-          </p>
+      {outcome === 'update' && (
+        <div className="student-bottom-actions">
+          <Link className="button primary" to={base}>
+            Готово
+          </Link>
         </div>
       )}
-      <div className="student-bottom-actions">
-        <Link className="button primary" to={`${base}/update?work=${encodeURIComponent(work.id)}`}>
-          К моей работе
-        </Link>
-        <Link className="button secondary" to={base}>
-          К заданию
-        </Link>
-      </div>
     </>
   );
 }
@@ -1086,26 +1062,22 @@ export function StudentPage() {
   const base = `/submit/${linkId}`;
   const { state, notify } = useStore();
   const assignment = state.assignments.find((item) => item.id === linkId);
-  const [session, setSession] = useState<DemoSession | null>(() => readSession(linkId));
+  const [session, setSession] = useState<DemoSession | null>(() => readStudentSession(linkId));
   useEffect(() => {
-    setSession(readSession(linkId));
-  }, [linkId]);
+    if (action === '') {
+      clearStudentSession();
+      setSession(null);
+    } else setSession(readStudentSession(linkId));
+  }, [linkId, action]);
 
   function saveSession(value: DemoSession) {
     setSession(value);
-    try {
-      sessionStorage.setItem(SESSION_KEY, JSON.stringify(value));
-    } catch {
+    if (!writeStudentSession(value))
       notify('Демосессия сохранена только до обновления страницы. Скопируйте данные доступа.');
-    }
   }
   function logout() {
     setSession(null);
-    try {
-      sessionStorage.removeItem(SESSION_KEY);
-    } catch {
-      /* Session still ends in this tab. */
-    }
+    clearStudentSession();
     navigate(base);
   }
   function complete(value: DemoSession, workId: string, outcome: Outcome) {
@@ -1149,11 +1121,11 @@ export function StudentPage() {
     );
   else if (action === '') content = <StudentEntry assignment={assignment} base={base} />;
   else if (action === 'new')
-    content = <StudentNew assignment={assignment} base={base} onComplete={complete} />;
+    content = <StudentNew key={assignment.id} assignment={assignment} base={base} onComplete={complete} />;
   else if (action === 'help')
     content = (
       <>
-        <PageHeader title="Как восстановить доступ" back={{ to: base, label: 'К заданию' }} />
+        <PageHeader title="Как восстановить доступ" />
         <Notice title="Восстановление через владельца">
           В рабочем сервисе владелец сможет открыть обновления и выдать новый код. В этой демоверсии эти
           действия доступны в карточке работы, в разделе «Доступ».
@@ -1176,22 +1148,37 @@ export function StudentPage() {
           данными.
         </Notice>
         <div className="student-bottom-actions">
-          <Button onClick={logout}>Завершить демосессию</Button>
-          <Link className="text-link" to={`${base}/help`}>
-            Как восстановить доступ
-          </Link>
+          <Button onClick={logout}>Вернуться к заданию</Button>
         </div>
       </>
     );
+  else if (action === 'update' && !assignment.updatesAllowed)
+    content = (
+      <StudentError title="Обновления закрыты" base={base}>
+        Владелец отключил повторную сдачу по этому заданию. Уже принятые материалы сохраняются.
+      </StudentError>
+    );
   else if (action === 'update')
     content = validSession ? (
-      <StudentUpdate assignment={assignment} base={base} session={validSession} onComplete={complete} />
+      <StudentUpdate
+        key={`${assignment.id}:${validSession.studentId}:${query.get('work') || ''}`}
+        assignment={assignment}
+        base={base}
+        session={validSession}
+        onComplete={complete}
+      />
     ) : (
-      <StudentLogin assignment={assignment} base={base} onLogin={saveSession} />
+      <StudentLogin key={assignment.id} assignment={assignment} base={base} onLogin={saveSession} />
     );
   else if (action === 'join')
     content = (
-      <StudentJoin assignment={assignment} base={base} session={validSession} onComplete={complete} />
+      <StudentJoin
+        key={`${assignment.id}:${query.get('work') || ''}`}
+        assignment={assignment}
+        base={base}
+        session={validSession}
+        onComplete={complete}
+      />
     );
   else if (action === 'success') {
     const work = state.works.find(
@@ -1225,9 +1212,5 @@ export function StudentPage() {
         </Link>
       </>
     );
-  return (
-    <StudentFrame base={base} session={session} onLogout={logout}>
-      {content}
-    </StudentFrame>
-  );
+  return <StudentFrame base={base}>{content}</StudentFrame>;
 }

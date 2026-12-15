@@ -1,5 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 import { createSeed } from '../../src/data/seed';
+import { decodeQr } from '../helpers/qr';
 
 const key = 'arhiv-demo:v1';
 const goto = (page: Page, route: string) => page.goto(`./#${route}`);
@@ -8,7 +9,7 @@ const readState = (page: Page) =>
 
 test('library search, filters, favorites, list and browser history', async ({ page }) => {
   await goto(page, '/library');
-  await expect(page.locator('.work-card')).toHaveCount(12);
+  await expect(page.locator('.work-card')).toHaveCount(15);
   await page.getByLabel('Поиск работ', { exact: true }).fill('Интерактивная карта');
   await expect(page.locator('.work-card')).toHaveCount(1);
   await page.getByRole('button', { name: 'Сбросить фильтры', exact: true }).click();
@@ -19,9 +20,9 @@ test('library search, filters, favorites, list and browser history', async ({ pa
   await expect(page.locator('.work-card')).toHaveCount(1);
   await page.goBack();
   await expect(page).not.toHaveURL(/type=presentation/);
-  await expect(page.locator('.work-card')).toHaveCount(12);
+  await expect(page.locator('.work-card')).toHaveCount(15);
   await page.getByRole('button', { name: 'Список', exact: true }).click();
-  await expect(page.getByRole('region', { name: 'Все работы списком' }).locator('tbody tr')).toHaveCount(12);
+  await expect(page.getByRole('region', { name: 'Все работы списком' }).locator('tbody tr')).toHaveCount(15);
   await page.getByRole('button', { name: 'Плитка', exact: true }).click();
   const card = page
     .locator('.work-card')
@@ -51,7 +52,7 @@ test('catalog creation, duplicate validation, nesting, bulk move, rename and rem
   await page.getByRole('dialog').getByRole('button', { name: 'Создать каталог', exact: true }).click();
   await expect(page.getByRole('alert')).toContainText('уже есть каталог');
   await page.keyboard.press('Escape');
-  await page.getByRole('button', { name: 'Действия с каталогом' }).click();
+  await page.getByRole('button', { name: 'Действия с каталогом', exact: true }).click();
   await page.getByRole('button', { name: 'Создать вложенный каталог' }).click();
   await page.getByLabel('Название каталога').fill('Проекты');
   await page.getByRole('dialog').getByRole('button', { name: 'Создать каталог', exact: true }).click();
@@ -62,12 +63,12 @@ test('catalog creation, duplicate validation, nesting, bulk move, rename and rem
   await page.getByRole('dialog').getByRole('button', { name: 'Переместить', exact: true }).click();
   await goto(page, `/catalog/${parent}`);
   await expect(page.locator('.work-card')).toHaveCount(1);
-  await page.getByRole('button', { name: 'Действия с каталогом' }).click();
+  await page.getByRole('button', { name: 'Действия с каталогом', exact: true }).click();
   await page.getByRole('button', { name: 'Переименовать', exact: true }).click();
   await page.getByLabel('Название каталога').fill('История: готовые работы');
   await page.getByRole('dialog').getByRole('button', { name: 'Сохранить', exact: true }).click();
   await expect(page.getByRole('heading', { level: 1, name: 'История: готовые работы' })).toBeVisible();
-  await page.getByRole('button', { name: 'Действия с каталогом' }).click();
+  await page.getByRole('button', { name: 'Действия с каталогом', exact: true }).click();
   await page.getByRole('button', { name: 'Удалить каталог', exact: true }).click();
   await page.getByRole('dialog').getByRole('button', { name: 'Удалить каталог', exact: true }).click();
   const state = await readState(page);
@@ -79,12 +80,11 @@ test('catalog creation, duplicate validation, nesting, bulk move, rename and rem
 
 test('owner article editor treats HTML as text and publishes a saved draft', async ({ page }) => {
   await goto(page, '/article/new');
-  await page.getByLabel('Название статьи').fill('Учебная статья');
+  await page.getByLabel('Заголовок', { exact: true }).fill('Учебная статья');
+  await page.getByLabel('Автор', { exact: true }).selectOption('student-1');
   await page
     .getByLabel('Содержание статьи')
     .fill('## Источник\n<script>window.ARHIV_EXECUTED=true</script>\nБезопасный текст.');
-  await page.getByRole('button', { name: 'Продолжить', exact: true }).click();
-  await page.getByLabel('Описание', { exact: true }).fill('Демонстрационная статья');
   await page.getByRole('button', { name: 'Сохранить черновик', exact: true }).click();
   await page.getByRole('link', { name: 'Открыть работу', exact: true }).click();
   await expect(page.locator('.reading-sheet')).toContainText('<script>window.ARHIV_EXECUTED=true</script>');
@@ -154,7 +154,9 @@ test('external URLs are validated as text and never fetched', async ({ page }) =
   await expect(page.getByRole('alert')).toContainText('корректный адрес');
   await page.getByLabel('Адрес страницы', { exact: true }).fill('https://example.com/project');
   await page.getByRole('button', { name: 'Проверить адрес', exact: true }).click();
-  await expect(page.getByText('Формат адреса корректен', { exact: true })).toBeVisible();
+  await expect(
+    page.getByText('✓ Формат адреса корректен · сайт не запрашивался', { exact: true }),
+  ).toBeVisible();
   await page.getByRole('button', { name: 'Продолжить', exact: true }).click();
   await page.getByLabel('Название работы', { exact: true }).fill('Внешний учебный адрес');
   await page.getByRole('button', { name: 'Добавить и опубликовать', exact: true }).click();
@@ -185,7 +187,9 @@ test('QR modal, built-in history, quiz and presentation are interactive', async 
   await trigger.click();
   const dialog = page.getByRole('dialog', { name: 'QR-код', exact: true });
   await expect(dialog.locator('svg[role="img"],svg').first()).toBeVisible();
-  await expect(dialog.locator('code')).toHaveText('http://127.0.0.1:4173/arhiv-demo/#/view/history');
+  expect(await decodeQr(dialog.locator('.qr-content > svg'))).toBe(
+    'http://127.0.0.1:4173/arhiv-demo/#/view/history',
+  );
   await page.keyboard.press('Escape');
   await expect(trigger).toBeFocused();
   await goto(page, '/view/history');
@@ -240,8 +244,8 @@ test('corrupted storage recovers; blocked and full storage retain a usable in-me
 }) => {
   await page.addInitScript((storageKey) => localStorage.setItem(storageKey, '{broken-json'), key);
   await goto(page, '/library');
-  await expect(page.getByRole('status')).toContainText('Повреждённые');
-  await expect(page.locator('.work-card')).toHaveCount(12);
+  await expect(page.getByRole('status')).toContainText('Сохранённые данные не удалось прочитать');
+  await expect(page.locator('.work-card')).toHaveCount(15);
   const blocked = await context.newPage();
   await blocked.addInitScript(() => {
     Storage.prototype.getItem = () => {
@@ -278,11 +282,11 @@ test('bulk deletion and undo preserve every selected work', async ({ page }) => 
     await page.getByRole('checkbox', { name: `Выбрать: ${title}`, exact: true }).check();
   await page.getByRole('button', { name: 'Удалить', exact: true }).click();
   await page.getByRole('dialog').getByRole('button', { name: 'В корзину', exact: true }).click();
-  await expect(page.locator('.work-card')).toHaveCount(10);
+  await expect(page.locator('.work-card')).toHaveCount(13);
   await page.getByRole('status').getByRole('button', { name: 'Отменить', exact: true }).click();
-  await expect(page.locator('.work-card')).toHaveCount(12);
+  await expect(page.locator('.work-card')).toHaveCount(15);
   await page.reload();
-  await expect(page.locator('.work-card')).toHaveCount(12);
+  await expect(page.locator('.work-card')).toHaveCount(15);
 });
 
 test('corrupted persisted date is recovered without a route crash', async ({ page }) => {
@@ -295,7 +299,41 @@ test('corrupted persisted date is recovered without a route crash', async ({ pag
   const errors: string[] = [];
   page.on('pageerror', (error) => errors.push(error.message));
   await goto(page, '/work/history');
-  await expect(page.locator('.storage-warning')).toContainText('Повреждённые');
+  await expect(page.locator('.storage-warning')).toContainText('Сохранённые данные не удалось прочитать');
   await expect(page.getByRole('heading', { level: 1, name: 'Интерактивная карта' })).toBeVisible();
   expect(errors).toEqual([]);
+});
+
+test('reset clears the active student session even when sessionStorage writes and removal are blocked', async ({
+  page,
+}) => {
+  await page.addInitScript(() => {
+    const set = Storage.prototype.setItem;
+    const remove = Storage.prototype.removeItem;
+    Storage.prototype.setItem = function (this: Storage, key: string, value: string) {
+      if (this === sessionStorage) throw new DOMException('Denied', 'SecurityError');
+      return set.call(this, key, value);
+    };
+    Storage.prototype.removeItem = function (this: Storage, key: string) {
+      if (this === sessionStorage) throw new DOMException('Denied', 'SecurityError');
+      return remove.call(this, key);
+    };
+  });
+  await goto(page, '/submit/history-project/update');
+  await page.getByLabel('Ваш логин', { exact: true }).fill('demo-1');
+  await page.getByLabel('Личный код доступа', { exact: true }).fill('DEMO-2026');
+  await page.getByRole('button', { name: 'Продолжить', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'Отправить обновление', exact: true })).toBeVisible();
+  // Hash navigation keeps the same document and its memory-only session alive.
+  await page.evaluate(() => {
+    location.hash = '/system/settings';
+  });
+  await page.getByRole('button', { name: 'Сбросить демоданные', exact: true }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Сбросить демоданные', exact: true }).click();
+  await expect(page.getByRole('dialog')).not.toBeVisible();
+  await page.evaluate(() => {
+    location.hash = '/submit/history-project/update';
+  });
+  await expect(page.getByLabel('Ваш логин', { exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Отправить обновление', exact: true })).toHaveCount(0);
 });

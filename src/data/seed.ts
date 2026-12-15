@@ -42,6 +42,7 @@ export function createSeed(): DemoState {
         ? 'Реформы Петра I\n\nВ начале XVIII века в России менялись государственное управление, образование и повседневная жизнь.\n\nОбразование\nОткрывались школы навигации, инженерного дела и других прикладных наук.\n\nГосударство\nПоявились Сенат и коллегии, а Табель о рангах установила порядок государственной службы.\n\nИтоги\nПреобразования затронули многие стороны жизни общества. Этот текст — краткий демонстрационный материал.'
         : '',
     comment: id === 'history' ? 'Проверить список источников перед демонстрацией.' : '',
+    participantComments: {},
     createdAt: '2026-12-06T09:00:00.000Z',
     updatedAt: '2026-12-08T11:32:00.000Z',
     favorite: id === 'history' || id === 'city',
@@ -81,6 +82,7 @@ export function createSeed(): DemoState {
   return {
     schemaVersion: 1,
     revision: 0,
+    navigation: { expandedCatalogIds: [] },
     works,
     catalogs: [],
     groups: [
@@ -192,6 +194,9 @@ export function createSeed(): DemoState {
       notifyNew: true,
       notifySecurity: true,
       notifySystem: true,
+      notifyResources: true,
+      notifyRecovery: true,
+      gigaChat: false,
       lowStorage: false,
       extraSession: true,
     },

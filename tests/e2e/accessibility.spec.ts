@@ -1,6 +1,7 @@
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test, type Page } from '@playwright/test';
 import type { AxeResults } from 'axe-core';
+import { createSeed } from '../../src/data/seed';
 
 async function expectReviewedIncomplete(page: Page, result: AxeResults) {
   expect(
@@ -42,14 +43,20 @@ const pages = [
   '/work/history',
   '/work/history/versions',
   '/add',
+  '/article/new',
   '/assignments/new',
   '/inbox',
   '/students',
   '/groups/group-1',
   '/statistics',
+  '/statistics?work=history&participant=student-2',
+  '/teams/history?state=join-closed',
+  '/teams/history?state=remove&member=student-2',
   '/system/monitor',
   '/system/settings',
+  '/system/storage/full',
   '/runtime/start/webapp',
+  '/runtime/remote',
   '/submit/history-project',
   '/submit/history-project/new',
   '/submit/history-project/update',
@@ -58,6 +65,11 @@ const pages = [
 ];
 for (const route of pages) {
   test(`WCAG 2.2 AA ${route}`, async ({ page }, testInfo) => {
+    if (route === '/teams/history?state=join-closed') {
+      const state = createSeed();
+      state.works.find((work) => work.id === 'history')!.joinAllowed = false;
+      await page.addInitScript((data) => localStorage.setItem('arhiv-demo:v1', JSON.stringify(data)), state);
+    }
     await page.goto(`./#${route}`);
     await expect(page.locator('main').first()).toBeVisible();
     await page.evaluate(() => document.fonts.ready);
@@ -100,4 +112,39 @@ test('mobile menu and filter dialogs are labeled and accessible', async ({ page 
     await page.keyboard.press('Escape');
     await expect(page.getByRole('button', { name: trigger, exact: true })).toBeFocused();
   }
+});
+
+test('catalog creation and context menu retain accessible names and keyboard focus', async ({
+  page,
+}, testInfo) => {
+  await page.goto('./#/library');
+  const create = page.getByRole('button', { name: 'Создать каталог', exact: true });
+  await create.click();
+  const dialog = page.getByRole('dialog');
+  await expect(dialog).toHaveAccessibleName('Создать каталог');
+  await page.getByLabel('Название каталога', { exact: true }).fill('Проекты');
+  const formResult = await new AxeBuilder({ page })
+    .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'])
+    .analyze();
+  await testInfo.attach('axe-catalog-form.json', {
+    body: JSON.stringify(formResult, null, 2),
+    contentType: 'application/json',
+  });
+  expect(formResult.violations).toEqual([]);
+  await expectReviewedIncomplete(page, formResult);
+  await dialog.getByRole('button', { name: 'Создать каталог', exact: true }).click();
+  const actions = page.getByRole('button', { name: 'Действия с каталогом', exact: true });
+  await actions.click();
+  await expect(page.getByRole('button', { name: 'Переименовать', exact: true })).toBeVisible();
+  const menuResult = await new AxeBuilder({ page })
+    .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'])
+    .analyze();
+  await testInfo.attach('axe-catalog-menu.json', {
+    body: JSON.stringify(menuResult, null, 2),
+    contentType: 'application/json',
+  });
+  expect(menuResult.violations).toEqual([]);
+  await expectReviewedIncomplete(page, menuResult);
+  await page.keyboard.press('Escape');
+  await expect(actions).toBeFocused();
 });

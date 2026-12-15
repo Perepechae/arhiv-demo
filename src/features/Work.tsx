@@ -5,8 +5,8 @@ import {
   ArrowDownToLine,
   ArrowUpRight,
   Check,
-  Copy,
   FolderInput,
+  Image as ImageIcon,
   MoreHorizontal,
   Pencil,
   Play,
@@ -21,6 +21,7 @@ import {
   downloadText,
   formatBytes,
   formatDate,
+  formatDateTime,
   id,
   logEvent,
   restoreWorks,
@@ -42,75 +43,93 @@ import {
 } from '../components/ui';
 import { Cover } from '../components/Cover';
 import { MoveDialog } from './Library';
+import { duplicateWorks, mergeDuplicateWorks, undoMerge } from '../data/versions';
+import { parseArticle, type ArticleInline } from '../data/article';
 
 export function QrDialog({ work, onClose }: { work: Work; onClose: () => void }) {
-  const { notify } = useStore();
   const href = localLink(`/view/${work.id}`);
   return (
-    <Modal title="QR-код" onClose={onClose} small>
+    <Modal title="QR-код" onClose={onClose} className="qr-modal">
       <div className="qr-content">
         <QRCodeSVG value={href} size={224} level="M" marginSize={4} title={`Открыть ${work.title}`} />
-        <p className="helper">
-          Открывает безопасный встроенный пример сайта. Доступ к данным этого браузера не передаётся.
-        </p>
-        <div className="actions">
-          <Link className="button primary" to={`/view/${work.id}`}>
-            Открыть сайт
-            <ArrowUpRight size={14} />
-          </Link>
-          <Button
-            onClick={async () =>
-              notify(
-                (await copyText(href))
-                  ? 'Ссылка скопирована.'
-                  : 'Не удалось скопировать ссылку. Выделите адрес ниже.',
-              )
-            }
-            aria-label="Скопировать ссылку"
-            icon={<Copy size={15} />}
-          />
-        </div>
-        <code>{href}</code>
+        <p className="helper">Встроенный пример · демо</p>
       </div>
     </Modal>
   );
 }
 
-function InlineText({ text }: { text: string }) {
+function InlineText({ nodes }: { nodes: ArticleInline[] }) {
   return (
     <>
-      {text
-        .split(/(\*\*[^*]+\*\*|_[^_]+_)/g)
-        .map((part, i) =>
-          part.startsWith('**') ? (
-            <strong key={i}>{part.slice(2, -2)}</strong>
-          ) : part.startsWith('_') ? (
-            <em key={i}>{part.slice(1, -1)}</em>
-          ) : (
-            part
-          ),
-        )}
+      {nodes.map((node, index) => {
+        if (node.kind === 'text') return node.text;
+        if (node.kind === 'bold')
+          return (
+            <strong key={index}>
+              <InlineText nodes={node.children} />
+            </strong>
+          );
+        if (node.kind === 'italic')
+          return (
+            <em key={index}>
+              <InlineText nodes={node.children} />
+            </em>
+          );
+        if (node.kind === 'underline')
+          return (
+            <u key={index}>
+              <InlineText nodes={node.children} />
+            </u>
+          );
+        if (node.kind === 'link')
+          return (
+            <a key={index} href={node.href} target="_blank" rel="noopener noreferrer">
+              <InlineText nodes={node.children} />
+            </a>
+          );
+        return null;
+      })}
     </>
   );
 }
-export function ArticleText({ content }: { content: string }) {
+function ArticleText({ content }: { content: string }) {
   return (
     <div className="reading-sheet">
-      {content.split('\n').map((line, i) =>
-        line.startsWith('## ') ? (
-          <h2 key={i}>
-            <InlineText text={line.slice(3)} />
-          </h2>
-        ) : line.startsWith('- ') ? (
-          <p key={i}>
-            • <InlineText text={line.slice(2)} />
+      {parseArticle(content).map((block, index) => {
+        if (block.kind === 'heading')
+          return (
+            <h2 key={index}>
+              <InlineText nodes={block.children} />
+            </h2>
+          );
+        if (block.kind === 'list')
+          return (
+            <ul key={index}>
+              {block.items.map((item, i) => (
+                <li key={i}>
+                  <InlineText nodes={item} />
+                </li>
+              ))}
+            </ul>
+          );
+        if (block.kind === 'image')
+          return (
+            <figure className="article-image-placeholder" key={index}>
+              <div role="img" aria-label={block.image.alt || block.image.name}>
+                <ImageIcon size={28} />
+                <strong>{block.image.alt || block.image.name}</strong>
+              </div>
+              <figcaption>
+                {block.image.name} · {formatBytes(block.image.size)}. Демо: сохранены сведения об изображении.
+              </figcaption>
+            </figure>
+          );
+        return (
+          <p key={index} style={{ minHeight: 16, marginBottom: 8 }}>
+            <InlineText nodes={block.children} />
           </p>
-        ) : (
-          <p key={i} style={{ minHeight: line ? 'auto' : 16, marginBottom: 8 }}>
-            <InlineText text={line} />
-          </p>
-        ),
-      )}
+        );
+      })}
     </div>
   );
 }
@@ -142,7 +161,7 @@ export function WorkPage() {
   const current = work.versions.find((v) => v.id === work.activeVersion) || work.versions[0];
   const group = state.groups.find((g) => g.id === work.groupId);
   const authors = work.authors.map((id) => state.students.find((s) => s.id === id)).filter(Boolean);
-  const canOpen = work.trustedDemo && current.status === 'ready';
+  const canOpen = work.trustedDemo && work.status !== 'blocked' && current.status === 'ready';
   const pendingVersion = work.versions.some(
     (v) => v.id !== work.activeVersion && ['checking', 'pending'].includes(v.status),
   );
@@ -529,6 +548,9 @@ export function VersionsPage() {
   const { state, mutate, notify } = useStore();
   const [remove, setRemove] = useState('');
   const [restore, setRestore] = useState('');
+  const [preview, setPreview] = useState('');
+  const [merging, setMerging] = useState(false);
+  const [mergeIds, setMergeIds] = useState<string[]>([]);
   const work = state.works.find((w) => w.id === workId && !w.deletedAt);
   if (!work)
     return (
@@ -541,10 +563,17 @@ export function VersionsPage() {
         }
       />
     );
+  const duplicates = duplicateWorks(state, work);
+  const previewVersion = work.versions.find((version) => version.id === preview);
   return (
     <div className="page">
       <PageHeader
         title="История версий"
+        actions={
+          duplicates.length > 0 ? (
+            <Button onClick={() => setMerging(true)}>Объединить дубли</Button>
+          ) : undefined
+        }
         description={`${work.title} · ${work.number}`}
         back={{ to: `/work/${work.id}`, label: 'К работе' }}
       />
@@ -570,7 +599,7 @@ export function VersionsPage() {
                 {work.activeVersion === v.id && <small>Основная</small>}
               </td>
               <td>
-                {formatDate(v.date)}
+                {formatDateTime(v.date)}
                 <small>{state.students.find((s) => s.id === v.authorId)?.name || 'Владелец'}</small>
               </td>
               <td>
@@ -584,6 +613,9 @@ export function VersionsPage() {
               </td>
               <td>
                 <div className="cell-actions">
+                  <Button onClick={() => setPreview(v.id)} aria-label={`Посмотреть версию ${v.number}`}>
+                    Посмотреть
+                  </Button>
                   <Button
                     onClick={() =>
                       downloadText(
@@ -614,6 +646,112 @@ export function VersionsPage() {
       <Link className="button" to={`/submit/${work.assignmentId}/update`}>
         Попробовать новую версию
       </Link>
+      {previewVersion && (
+        <Modal title={`Версия ${previewVersion.number}`} wide onClose={() => setPreview('')}>
+          <p>
+            <strong>{work.title}</strong>
+          </p>
+          <dl className="version-details">
+            <div>
+              <dt>Дата и время</dt>
+              <dd>{formatDateTime(previewVersion.date)}</dd>
+            </div>
+            <div>
+              <dt>Автор</dt>
+              <dd>
+                {state.students.find((student) => student.id === previewVersion.authorId)?.name || 'Владелец'}
+              </dd>
+            </div>
+            <div>
+              <dt>Файл</dt>
+              <dd>
+                {previewVersion.file?.name || 'Статья'} · {formatBytes(previewVersion.file?.size || 0)}
+              </dd>
+            </div>
+            <div>
+              <dt>Изменения</dt>
+              <dd>{previewVersion.note}</dd>
+            </div>
+            <div>
+              <dt>Проверка</dt>
+              <dd>
+                <Status status={previewVersion.status} />
+              </dd>
+            </div>
+          </dl>
+          {work.trustedDemo && previewVersion.status === 'ready' && work.status !== 'blocked' ? (
+            <>
+              <Cover work={work} />
+              <p className="helper">
+                Демо: выбранная версия показана на встроенном примере. Исходные файлы разных версий здесь не
+                хранятся.
+              </p>
+              {['site', 'article', 'presentation', 'image'].includes(work.type) && (
+                <Link className="button primary" to={`/view/${work.id}?version=${previewVersion.id}`}>
+                  Открыть выбранную версию
+                </Link>
+              )}
+            </>
+          ) : (
+            <Notice>
+              Демо: доступны сведения о версии. Загруженный файл не сохранялся и не исполняется.
+            </Notice>
+          )}
+        </Modal>
+      )}
+      {merging && (
+        <Modal title="Объединить дубли" onClose={() => setMerging(false)}>
+          <p>
+            Основная запись — <strong>{work.number}</strong>. Совпадают контрольная сумма файла, участники,
+            группа, задание и формат.
+          </p>
+          <p>
+            Истории и заметки выбранных записей добавятся к основной. Дубли будут перемещены в корзину, их
+            исходные сведения сохранятся. Основная версия не изменится.
+          </p>
+          {duplicates.map((item) => (
+            <label className="check-field" key={item.id}>
+              <input
+                type="checkbox"
+                checked={mergeIds.includes(item.id)}
+                onChange={(event) =>
+                  setMergeIds((ids) =>
+                    event.target.checked ? [...ids, item.id] : ids.filter((id) => id !== item.id),
+                  )
+                }
+              />
+              <span>
+                {item.title} · {item.number}
+              </span>
+            </label>
+          ))}
+          <div className="modal-actions">
+            <Button onClick={() => setMerging(false)}>Отмена</Button>
+            <Button
+              variant="primary"
+              disabled={!mergeIds.length}
+              onClick={() => {
+                let snapshot: ReturnType<typeof mergeDuplicateWorks> | undefined;
+                if (
+                  !mutate((draft) => {
+                    snapshot = mergeDuplicateWorks(draft, work.id, mergeIds);
+                  })
+                )
+                  return;
+                setMerging(false);
+                setMergeIds([]);
+                notify(
+                  'Дубли объединены. Исходные записи сохранены в корзине.',
+                  () => mutate((draft) => undoMerge(draft, snapshot!)),
+                  10000,
+                );
+              }}
+            >
+              Объединить выбранные
+            </Button>
+          </div>
+        </Modal>
+      )}
       {remove && (
         <Confirm
           title="Удалить предыдущую версию?"
@@ -839,11 +977,15 @@ export function PublicViewPage() {
           openedAt - r.lastActivityAt < 15 * 60 * 1000,
       )
     : null;
-  const current = work?.versions.find((v) => v.id === work.activeVersion);
+  const selectedVersion = params.get('version');
+  const current = work?.versions.find((v) => v.id === (selectedVersion || work.activeVersion));
   const allowed =
     work?.trustedDemo &&
+    work.status !== 'blocked' &&
     current?.status === 'ready' &&
-    (run ? work.type === 'application' && !!session : work.type !== 'application');
+    (run
+      ? work.type === 'application' && !!session
+      : ['site', 'article', 'presentation', 'image', 'document', 'pdf'].includes(work.type));
   useEffect(() => {
     document.title = `${allowed && work ? work.title : 'Предпросмотр недоступен'} · ARHIV`;
   }, [allowed, work]);
@@ -872,6 +1014,9 @@ export function PublicViewPage() {
           />
         ) : (
           <>
+            {selectedVersion && (
+              <p className="version-view-label">Просмотр версии {current?.number} · встроенный пример</p>
+            )}
             <div className="view-return">
               <Link className="text-link" to={`/work/${work.id}`}>
                 Вернуться к работе

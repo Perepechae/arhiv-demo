@@ -18,16 +18,25 @@ describe('statistics attribution', () => {
     );
   });
 
-  it('shares work comments while attributing each row to its author’s own group', () => {
+  it('keeps individual participant notes separate from the shared work comment and author group', () => {
     const state = createSeed();
     state.students[1].groupId = 'group-2';
     state.works[0].comment = 'Общий комментарий команды';
+    state.works[0].participantComments = {
+      'student-1': 'Проверить вклад первого участника',
+      'student-2': 'Источники второго участника приняты',
+    };
     const rows = getStatisticsRows(state).filter((row) => row.work.id === 'history');
     expect(rows.map((row) => row.groupName)).toEqual(['ИС-101', 'ИС-102']);
+    expect(rows.map((row) => row.comment)).toEqual([
+      'Проверить вклад первого участника',
+      'Источники второго участника приняты',
+    ]);
     expect(rows.map((row) => row.work.comment)).toEqual([
       'Общий комментарий команды',
       'Общий комментарий команды',
     ]);
+    expect(rows.map((row) => row.assignmentName)).toEqual(['Проект по истории', 'Проект по истории']);
     expect(rows[0].version).toBe(2);
   });
 

@@ -1,8 +1,8 @@
-import { useEffect, useRef, useState, type FormEvent } from 'react';
-import { Check, CheckCheck, CircleHelp, Eye, EyeOff, KeyRound, RefreshCw, ShieldCheck } from 'lucide-react';
+import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
+import { Check, CheckCheck, CircleHelp, Eye, EyeOff, RefreshCw, ShieldCheck } from 'lucide-react';
 import { Link, useNavigate } from 'react-router-dom';
 import { Button, Confirm, EmptyState, Field, Modal, Notice, PageHeader, Table } from '../components/ui';
-import { formatDate, logEvent } from '../data/operations';
+import { formatDateTime, logEvent, notifyEvent } from '../data/operations';
 import { useStore } from '../data/store';
 import './system.css';
 
@@ -32,22 +32,27 @@ export function SystemPage({ section }: { section: SystemSection }) {
 
 function Metric({
   label,
+  compactLabel,
   value,
   detail,
   percent,
   warning = false,
 }: {
   label: string;
+  compactLabel: string;
   value: string;
-  detail: string;
+  detail: ReactNode;
   percent: number;
   warning?: boolean;
 }) {
   return (
     <div className={'stat-card metric-card' + (warning ? ' metric-warning' : '')}>
-      <span className="muted">{label}</span>
-      <strong>{value}</strong>
-      <small>{detail}</small>
+      <span className="muted metric-label">{label}</span>
+      <div className="metric-value">
+        <span className="metric-compact-label">{compactLabel} · </span>
+        <strong>{value}</strong>
+      </div>
+      <small className="metric-detail">{detail}</small>
       <div className="metric-track" aria-hidden="true">
         <span style={{ width: percent + '%' }} />
       </div>
@@ -112,7 +117,7 @@ function MonitorPage() {
   return (
     <>
       <PageHeader
-        title="Состояние системы"
+        title="Мониторинг"
         description="Показатели сервера, хранилища и фоновых задач."
         actions={
           <Button icon={<RefreshCw size={15} />} onClick={refresh}>
@@ -127,18 +132,21 @@ function MonitorPage() {
       <div className="stats-grid monitor-metrics">
         <Metric
           label="Процессор"
+          compactLabel="CPU"
           value={metrics.cpu + '%'}
           detail="4 vCPU · условная нагрузка"
           percent={metrics.cpu}
         />
         <Metric
           label="Оперативная память"
+          compactLabel="RAM"
           value={metrics.ram + '%'}
           detail={((metrics.ram * 4) / 100).toFixed(1) + ' из 4 ГБ'}
           percent={metrics.ram}
         />
         <Metric
           label="Хранилище"
+          compactLabel="Диск"
           value={state.settings.lowStorage ? '92%' : '31%'}
           detail={state.settings.lowStorage ? '36,8 из 40 ГБ' : '12,4 из 40 ГБ'}
           percent={state.settings.lowStorage ? 92 : 31}
@@ -146,12 +154,17 @@ function MonitorPage() {
         />
         <Metric
           label="Сеть"
+          compactLabel="Сеть"
           value={metrics.network + ' Мбит/с'}
-          detail="Исходящий · до 100 Мбит/с"
+          detail={
+            <>
+              Исходящий · до <span className="metric-unit">100 Мбит/с</span>
+            </>
+          }
           percent={metrics.network}
         />
       </div>
-      <div className="system-columns">
+      <div className="system-columns monitor-history">
         <HistoryChart
           title="История нагрузки CPU"
           data={cpuHistory.map((n) => Math.min(n + snapshot * 3, 100))}
@@ -163,24 +176,36 @@ function MonitorPage() {
           color="#7B9C86"
         />
       </div>
-      <div className="system-columns">
+      <div className="system-columns monitor-details">
         <section className="panel services-panel">
           <h2>Сервисы</h2>
-          <ul className="service-list">
-            {systemServices.map((name) => (
-              <li key={name}>
-                <span>{name}</span>
-                <span className="service-status">
-                  <span aria-hidden="true" />
-                  Работает · демо
-                </span>
-              </li>
-            ))}
-            <li>
-              <span>GigaChat API</span>
-              <span className="muted">Не подключён</span>
-            </li>
-          </ul>
+          <Table label="Сервисы">
+            <thead>
+              <tr>
+                <th>Сервис</th>
+                <th>Состояние</th>
+              </tr>
+            </thead>
+            <tbody>
+              {systemServices.map((name) => (
+                <tr key={name}>
+                  <td>{name}</td>
+                  <td>
+                    <span className="service-status">
+                      <span aria-hidden="true" />
+                      Работает · демо
+                    </span>
+                  </td>
+                </tr>
+              ))}
+              <tr>
+                <td>GigaChat API</td>
+                <td>
+                  <span className="muted">Не подключён</span>
+                </td>
+              </tr>
+            </tbody>
+          </Table>
         </section>
         <section className="panel background-panel">
           <h2>Фоновые задачи</h2>
@@ -244,6 +269,15 @@ function StoragePage() {
         'Условное хранилище. Реальные файлы не удалялись.',
         checked ? 'warning' : 'info',
       );
+      notifyEvent(
+        s,
+        checked ? 'notifyResources' : 'notifyRecovery',
+        checked ? 'Мало места на сервере' : 'Место для загрузок снова доступно',
+        checked
+          ? 'Демо: свободно менее 10%. Новые загрузки приостановлены; существующие работы сохранены.'
+          : 'Демо: сценарий нехватки места выключен. Можно снова добавлять работы.',
+        checked ? 'warning' : 'info',
+      );
     });
     notify(
       checked
@@ -299,7 +333,7 @@ function StoragePage() {
           сохраняется и место на сервере не расходуется.
         </p>
         {low && (
-          <Notice tone="danger" title="Новая загрузка не принята">
+          <Notice tone="danger" title="Загрузки приостановлены">
             Выключите сценарий, чтобы продолжить добавление. Существующие демонстрационные работы останутся на
             месте.
             <div className="actions">
@@ -317,6 +351,27 @@ function StoragePage() {
   );
 }
 
+export function StorageErrorPage({ onReturn }: { onReturn?: () => void } = {}) {
+  return (
+    <div className="page system-page">
+      <PageHeader title="Недостаточно места" description="Новая загрузка не принята." />
+      <Notice tone="danger" title="Свободное место заканчивается">
+        Включён демонстрационный сценарий нехватки места. Существующие работы не удаляются автоматически. Для
+        продолжения выключите сценарий в хранилище.
+      </Notice>
+      <div className="actions">
+        <Link className="button secondary" to="/trash">
+          Открыть корзину
+        </Link>
+        <Link className="button secondary" to="/system/storage">
+          К хранилищу
+        </Link>
+        {onReturn && <Button onClick={onReturn}>Вернуться к параметрам</Button>}
+      </div>
+    </div>
+  );
+}
+
 const integrations = [
   { name: 'GitHub Actions', detail: 'Доверенный сценарий проверки', connected: true },
   { name: 'ClamAV', detail: 'Проверка вредоносного содержимого', connected: true },
@@ -330,9 +385,7 @@ function IntegrationsPage() {
   const [result, setResult] = useState('');
   const [modal, setModal] = useState(false);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const connected =
-    state.events.find((e) => e.title === 'Подключение GigaChat · демо')?.detail ===
-    'Включено только демонстрационное состояние.';
+  const connected = state.settings.gigaChat;
   useEffect(
     () => () => {
       if (timer.current) clearTimeout(timer.current);
@@ -418,9 +471,10 @@ function IntegrationsPage() {
             <Button
               variant="primary"
               onClick={() => {
-                mutate((s) =>
-                  logEvent(s, 'Подключение GigaChat · демо', 'Включено только демонстрационное состояние.'),
-                );
+                mutate((s) => {
+                  s.settings.gigaChat = true;
+                  logEvent(s, 'Подключение GigaChat · демо', 'Включено только демонстрационное состояние.');
+                });
                 setModal(false);
                 notify('Состояние подключения включено только в демо.');
               }}
@@ -478,9 +532,6 @@ function NotificationsPage() {
                 <th>Событие</th>
                 <th>Время</th>
                 <th>Важность</th>
-                <th>
-                  <span className="visually-hidden">Действие</span>
-                </th>
               </tr>
             </thead>
             <tbody>
@@ -493,7 +544,9 @@ function NotificationsPage() {
                     </button>
                     <small>{n.detail}</small>
                   </td>
-                  <td>{formatDate(n.date)}</td>
+                  <td>
+                    <time dateTime={n.date}>{formatDateTime(n.date)}</time>
+                  </td>
                   <td>
                     <span className={'notification-level ' + n.level}>
                       {n.level === 'error'
@@ -502,11 +555,6 @@ function NotificationsPage() {
                           ? 'Предупреждение'
                           : 'Информация'}
                     </span>
-                  </td>
-                  <td>
-                    <Button variant="ghost" onClick={() => open(n.id)}>
-                      Открыть
-                    </Button>
                   </td>
                 </tr>
               ))}
@@ -522,7 +570,9 @@ function NotificationsPage() {
       <p className="helper">Все уведомления относятся только к демонстрационным данным.</p>
       {notification && (
         <Modal title={notification.title} onClose={() => setSelected(null)}>
-          <p className="muted">{formatDate(notification.date, true)} · демо</p>
+          <p className="muted">
+            <time dateTime={notification.date}>{formatDateTime(notification.date)}</time> · демо
+          </p>
           <p>{notification.detail}</p>
           <Notice>Событие подготовлено для демонстрации. Реальная проверка не выполнялась.</Notice>
           <div className="modal-actions">
@@ -772,9 +822,8 @@ function SessionsPage() {
       <PageHeader
         title="Активные сессии"
         description="Иллюстрация управления устройствами. Реальные сессии не запрашиваются."
-        back={{ to: '/system/settings', label: 'Настройки' }}
       />
-      <section className="panel">
+      <section className="panel sessions-panel">
         <Table label="Демонстрационные сессии">
           <thead>
             <tr>
@@ -809,12 +858,12 @@ function SessionsPage() {
             )}
           </tbody>
         </Table>
-        <div className="actions">
-          <Button variant="danger" disabled={!state.settings.extraSession} onClick={() => setConfirm(true)}>
-            Завершить остальные сессии
-          </Button>
-        </div>
       </section>
+      <div className="actions session-actions">
+        <Button variant="danger" disabled={!state.settings.extraSession} onClick={() => setConfirm(true)}>
+          Завершить остальные сессии
+        </Button>
+      </div>
       {!state.settings.extraSession && (
         <Notice tone="success">Дополнительных демонстрационных сессий нет.</Notice>
       )}
@@ -867,7 +916,6 @@ function TwoFactorPage() {
       <PageHeader
         title="Двухфакторная защита"
         description="Пример дополнительного подтверждения входа владельца."
-        back={{ to: '/system/settings', label: 'Настройки' }}
       />
       <section className="panel two-factor-panel">
         <h2>Подключение приложения-аутентификатора</h2>
@@ -938,6 +986,8 @@ function TelegramPage() {
   const [newWorks, setNewWorks] = useState(state.settings.notifyNew);
   const [security, setSecurity] = useState(state.settings.notifySecurity);
   const [system, setSystem] = useState(state.settings.notifySystem);
+  const [resources, setResources] = useState(state.settings.notifyResources);
+  const [recovery, setRecovery] = useState(state.settings.notifyRecovery);
   const [checked, setChecked] = useState(false);
   const [error, setError] = useState('');
   const save = (event: FormEvent) => {
@@ -947,6 +997,8 @@ function TelegramPage() {
       s.settings.notifyNew = newWorks;
       s.settings.notifySecurity = security;
       s.settings.notifySystem = system;
+      s.settings.notifyResources = resources;
+      s.settings.notifyRecovery = recovery;
       logEvent(
         s,
         'Настройки уведомлений сохранены',
@@ -961,7 +1013,6 @@ function TelegramPage() {
       <PageHeader
         title="Подключение Telegram"
         description="Категории уведомлений и демонстрация настройки."
-        back={{ to: '/system/notifications', label: 'Уведомления' }}
       />
       <form className="panel telegram-panel" onSubmit={save}>
         <Notice title="Telegram не подключается">
@@ -970,14 +1021,15 @@ function TelegramPage() {
         </Notice>
         <div className="form-grid">
           <Field label="Токен бота · демо">
-            <input value="DEMO-TOKEN" readOnly autoComplete="off" />
+            <input type="password" value="DEMO-TOKEN" readOnly autoComplete="off" />
           </Field>
-          <Field label="Чат владельца">
+          <Field label="Чат владельца" error={error}>
             <select
               value={chat}
               onChange={(e) => {
                 setChat(e.target.value);
                 setChecked(false);
+                setError('');
               }}
             >
               <option value="">Не подключён</option>
@@ -1005,11 +1057,6 @@ function TelegramPage() {
         >
           Проверить подключение
         </Button>
-        {error && (
-          <p className="field-error" role="alert">
-            {error}
-          </p>
-        )}
         {checked && (
           <p className="success-message" role="status">
             <Check size={16} />
@@ -1030,9 +1077,16 @@ function TelegramPage() {
             <input type="checkbox" checked={system} onChange={(e) => setSystem(e.target.checked)} />
             <span>Ошибки обработки и интеграций</span>
           </label>
+          <label className="check-label">
+            <input type="checkbox" checked={resources} onChange={(e) => setResources(e.target.checked)} />
+            <span>CPU, RAM и свободное место</span>
+          </label>
+          <label className="check-label">
+            <input type="checkbox" checked={recovery} onChange={(e) => setRecovery(e.target.checked)} />
+            <span>Восстановление сервисов</span>
+          </label>
           <p className="helper">
-            Системная категория включает предупреждения CPU, RAM, свободного места и восстановления сервисов.
-            В демо сохраняется только выбор категорий.
+            Категории сохраняются независимо друг от друга в этом браузере. Сообщения не отправляются.
           </p>
         </section>
         <div className="actions">
@@ -1174,18 +1228,11 @@ export function LoginPage() {
           </form>
           <div className="login-demo">
             <p>
-              <KeyRound size={15} />
               Демонстрационный вход: <strong>owner / demo</strong>
             </p>
-            <Button variant="ghost" onClick={fill}>
-              Заполнить демоданные
-            </Button>
-            <small>Это пример формы. Реальные пароли и персональные данные не нужны.</small>
+            <small>Только для владельца. Регистрация отключена. Реальные пароли не нужны.</small>
           </div>
         </section>
-        <Link className="login-return" to="/library">
-          Открыть демонстрацию без входа →
-        </Link>
       </main>
       {help && (
         <Modal title="Доступ к демонстрации" onClose={() => setHelp(false)}>

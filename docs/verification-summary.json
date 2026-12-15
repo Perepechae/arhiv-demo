@@ -1,60 +1,49 @@
 {
-  "date": "2026-12-15",
-  "timezone": "Europe/Moscow",
-  "source_exports": "2026-12-13, confirmed current by user on 2026-12-15",
-  "source_manifest_sha256": "dbd7fc653079ef8b44c50b0d52ad3e9d884473274d9f1b5cea83626c563abf2a",
-  "dist_manifest_sha256": "ab670af599762e61ee3688ba3aa20862102d001271d174c5d4a4910e295edc64",
-  "browser_tests": {
-    "startTime": "2026-12-15T10:33:44.034Z",
-    "duration": 279121.455,
-    "expected": 450,
+  "status": "local-verification-passed-before-publication",
+  "baseline_commit": "7302c02e0760dcbec00507f28fdc408302bb5ec3",
+  "source_fingerprint_sha256": "3a685791844a450ab012dccf03aac75d71e5af4c708ece91138e84feab4ef259",
+  "unit": {
+    "passed": 75,
+    "total": 75
+  },
+  "e2e": {
+    "startTime": "2026-12-15T15:26:00.720Z",
+    "duration": 467222.333,
+    "expected": 669,
     "skipped": 0,
     "unexpected": 0,
     "flaky": 0
   },
-  "browser_projects": {
-    "chromium": 150,
-    "firefox": 150,
-    "webkit": 150
+  "projects": {
+    "chromium": 223,
+    "firefox": 223,
+    "webkit": 223
   },
-  "retries": 0,
-  "unit_tests": {
-    "numTotalTests": 48,
-    "numPassedTests": 48,
-    "numFailedTests": 0,
-    "numPendingTests": 0,
-    "success": true
+  "files": {
+    "accessibility.spec.ts": 75,
+    "catalogs.spec.ts": 48,
+    "core.spec.ts": 39,
+    "organization.spec.ts": 42,
+    "publishing.spec.ts": 33,
+    "reception.spec.ts": 84,
+    "routes.spec.ts": 240,
+    "system.spec.ts": 84,
+    "versions.spec.ts": 6,
+    "work-interactions.spec.ts": 18
   },
-  "accessibility": {
-    "analyses": 57,
-    "violations": 0,
-    "manual_reviewed_incomplete": {
-      "label-content-name-mismatch": 36
-    },
-    "manual_review": "Only the decorative one-letter avatar inside the uniquely identified owner-menu button; accessible name and aria-hidden are asserted. All other incomplete results fail the regression test. Full axe output is retained.",
-    "full_wcag_certification": false
-  },
-  "responsive_widths": [320, 360, 390, 768, 1024, 1440, 1920],
-  "route_states": 68,
-  "audit": {
-    "info": 0,
-    "low": 0,
-    "moderate": 0,
-    "high": 0,
-    "critical": 0,
-    "total": 0
-  },
-  "browser_versions": {
-    "chromium": "151.0.7922.34",
-    "firefox": "153.0",
-    "webkit": "26.5"
-  },
-  "runtime": {
-    "node": "24.24.0",
-    "npm": "11.21.3",
+  "axe_analyses": 81,
+  "axe_violations": 0,
+  "visual_states_before": 140,
+  "visual_states_after": 177,
+  "environment": {
+    "node": "v24.24.0",
     "playwright": "1.62.1",
-    "actionlint": "1.7.12"
+    "timezone": "Europe/Moscow",
+    "browsers": {
+      "chromium": "151.0.7922.34",
+      "firefox": "153.0",
+      "webkit": "26.5"
+    }
   },
-  "remote_ci": "not_run_at_prepublication_report",
-  "github_pages": "not_published_at_prepublication_report"
+  "figma_exact_conformity": "not-certified; explicit export limitations in CONFORMITY-MATRIX.md"
 }

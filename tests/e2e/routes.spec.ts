@@ -34,6 +34,9 @@ export const routes = [
   '/teams',
   '/teams/history',
   '/statistics',
+  '/statistics?work=history&participant=student-2',
+  '/teams/history?state=join-closed',
+  '/teams/history?state=remove&member=student-2',
   '/trash',
   '/security/quarantine',
   '/security/reports',
@@ -42,11 +45,13 @@ export const routes = [
   '/security/report/unsafe',
   '/runtime',
   '/runtime/history',
+  '/runtime/remote',
   '/runtime/start/webapp',
   '/runtime/start/game',
   '/runtime/session/missing',
   '/system/monitor',
   '/system/storage',
+  '/system/storage/full',
   '/system/integrations',
   '/system/notifications',
   '/system/settings',
@@ -152,9 +157,40 @@ test('sidebar and mobile navigation follow the current route', async ({ page }) 
   await page.getByRole('button', { name: 'Открыть меню', exact: true }).click();
   await page
     .getByRole('dialog', { name: 'Навигация' })
+    .getByRole('button', { name: 'Система', exact: true })
+    .click();
+  await page
+    .getByRole('dialog', { name: 'Навигация' })
     .getByRole('link', { name: 'Хранилище', exact: true })
     .click();
   await expect(page).toHaveURL(/#\/system\/storage$/);
   await expect(page.getByRole('dialog')).not.toBeVisible();
   await expect(page.getByRole('heading', { level: 1, name: 'Хранилище' })).toBeVisible();
+});
+
+test('history preview text stays clear of its illustration in narrow cards', async ({ page }) => {
+  for (const width of [320, 390, 768, 1440]) {
+    await page.setViewportSize({ width, height: 1000 });
+    for (const route of ['/library', '/students/student-1', '/groups/group-1']) {
+      await page.goto(`./#${route}`);
+      await expect(page.locator('main')).toBeVisible();
+      await page.evaluate(() => document.fonts.ready);
+      const overlaps = await page
+        .locator('.work-cover:not(.cover-large) .history-cover')
+        .evaluateAll((covers) =>
+          covers.flatMap((cover) => {
+            if (!cover.getClientRects().length) return [];
+            const title = cover.querySelector('strong')!;
+            const illustration = cover.querySelector('.history-frame')!.getBoundingClientRect();
+            const text = document.createRange();
+            text.selectNodeContents(title);
+            const right = Math.max(...Array.from(text.getClientRects()).map((rect) => rect.right));
+            return right > illustration.left - 2
+              ? [{ title: title.textContent, right, illustration: illustration.left }]
+              : [];
+          }),
+        );
+      expect(overlaps, `${route} at ${width}px`).toEqual([]);
+    }
+  }
 });

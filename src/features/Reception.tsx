@@ -1,5 +1,4 @@
-import { useEffect, useId, useLayoutEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
-import { createPortal } from 'react-dom';
+import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import {
   ArrowDownToLine,
   ArrowUpRight,
@@ -11,10 +10,11 @@ import {
   ShieldCheck,
   Trash2,
 } from 'lucide-react';
-import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
+import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import {
   Button,
   Confirm,
+  Dropdown,
   EmptyState,
   Field,
   Modal,
@@ -25,6 +25,7 @@ import {
   Table,
 } from '../components/ui';
 import { copyText, localLink } from '../data/clipboard';
+import { catalogOptions } from '../data/catalogs';
 import {
   approveWorks,
   downloadText,
@@ -32,6 +33,7 @@ import {
   formatDate,
   id as makeId,
   logEvent,
+  notifyEvent,
   restoreWorks,
   trashWorks,
 } from '../data/operations';
@@ -60,81 +62,10 @@ const matches = (state: DemoState, work: Work, query: string) =>
     .includes(query.toLocaleLowerCase('ru').trim());
 
 function ActionMenu({ label, children }: { label: string; children: ReactNode }) {
-  const [open, setOpen] = useState(false);
-  const [position, setPosition] = useState({ top: 0, left: 0 });
-  const trigger = useRef<HTMLButtonElement>(null);
-  const panel = useRef<HTMLDivElement>(null);
-  const panelId = useId();
-  useLayoutEffect(() => {
-    if (!open || !trigger.current || !panel.current) return;
-    const rect = trigger.current.getBoundingClientRect();
-    const popup = panel.current.getBoundingClientRect();
-    setPosition({
-      left: Math.max(12, Math.min(rect.right - popup.width, window.innerWidth - popup.width - 12)),
-      top: Math.max(
-        12,
-        rect.bottom + popup.height + 6 > window.innerHeight ? rect.top - popup.height - 6 : rect.bottom + 6,
-      ),
-    });
-    panel.current.querySelector<HTMLElement>('a,button')?.focus({ preventScroll: true });
-  }, [open]);
-  useEffect(() => {
-    if (!open) return;
-    const pointer = (event: PointerEvent) => {
-      if (!trigger.current?.contains(event.target as Node) && !panel.current?.contains(event.target as Node))
-        setOpen(false);
-    };
-    const keyboard = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') {
-        setOpen(false);
-        trigger.current?.focus();
-      }
-    };
-    const scroll = (event: Event) => {
-      if (!panel.current?.contains(event.target as Node)) setOpen(false);
-    };
-    document.addEventListener('pointerdown', pointer);
-    document.addEventListener('keydown', keyboard);
-    document.addEventListener('scroll', scroll, true);
-    return () => {
-      document.removeEventListener('pointerdown', pointer);
-      document.removeEventListener('keydown', keyboard);
-      document.removeEventListener('scroll', scroll, true);
-    };
-  }, [open]);
   return (
-    <>
-      <button
-        ref={trigger}
-        className="button ghost reception-menu-trigger"
-        aria-label={label}
-        aria-expanded={open}
-        aria-controls={open ? panelId : undefined}
-        onClick={() => setOpen((value) => !value)}
-      >
-        <MoreHorizontal size={18} />
-      </button>
-      {open &&
-        createPortal(
-          <div
-            id={panelId}
-            ref={panel}
-            className="reception-menu-popover"
-            role="group"
-            aria-label={label}
-            style={position}
-            onClick={(event) => {
-              if ((event.target as HTMLElement).closest('button,a')) {
-                trigger.current?.focus();
-                setOpen(false);
-              }
-            }}
-          >
-            {children}
-          </div>,
-          document.body,
-        )}
-    </>
+    <Dropdown label={label} trigger={<MoreHorizontal size={18} />}>
+      {children}
+    </Dropdown>
   );
 }
 
@@ -153,7 +84,10 @@ function simulateCheck(state: DemoState, workId: string) {
   const version = work.versions.at(-1)!;
   // A repeated demonstration must never remove an existing quarantine decision.
   const blocked = version.status === 'blocked' || work.status === 'blocked';
-  version.status = blocked ? 'blocked' : 'pending';
+  // Repeating a demonstration is not a new moderation decision. In particular,
+  // an already approved version must keep working while its example report is shown.
+  if (blocked) version.status = 'blocked';
+  else if (version.status !== 'ready') version.status = 'pending';
   if (!work.versions.some((item) => item.status === 'ready')) work.status = version.status;
   logEvent(
     state,
@@ -162,10 +96,18 @@ function simulateCheck(state: DemoState, workId: string) {
     blocked ? 'warning' : 'info',
     work.id,
   );
+  notifyEvent(
+    state,
+    'notifySecurity',
+    blocked ? 'Сценарий проверки: карантин' : 'Демонстрация проверки завершена',
+    work.title,
+    blocked ? 'warning' : 'info',
+  );
 }
 
 export function AssignmentsPage({ mode = 'assignments' }: { mode?: 'assignments' | 'links' }) {
   const { state, mutate, notify } = useStore();
+  const [params, setParams] = useSearchParams();
   const [query, setQuery] = useState('');
   const [filter, setFilter] = useState('all');
   const [revokeId, setRevokeId] = useState<string | null>(null);
@@ -179,6 +121,9 @@ export function AssignmentsPage({ mode = 'assignments' }: { mode?: 'assignments'
   );
   const revoke = state.assignments.find((assignment) => assignment.id === revokeId);
   const deleting = state.assignments.find((assignment) => assignment.id === deleteId);
+  const disabled = state.assignments.find(
+    (assignment) => assignment.id === params.get('disabled') && assignment.status === 'disabled',
+  );
 
   async function copy(assignment: Assignment) {
     const success = await copyText(localLink(`/submit/${assignment.id}`));
@@ -201,151 +146,227 @@ export function AssignmentsPage({ mode = 'assignments' }: { mode?: 'assignments'
         current.title,
       );
     });
-    if (changed)
+    if (changed) {
+      setParams(assignment.status === 'active' ? { disabled: assignment.id } : {});
       notify(assignment.status === 'active' ? 'Приём по ссылке отключён.' : 'Приём по ссылке включён.');
+    }
+  }
+
+  function assignmentActions(assignment: Assignment) {
+    return (
+      <div className="reception-row-actions">
+        <Link className="text-link" to={`/submit/${assignment.id}`}>
+          Открыть форму <ArrowUpRight size={14} />
+        </Link>
+        <Button
+          variant="ghost"
+          aria-label={`Скопировать ссылку: ${assignment.title}`}
+          icon={<Copy size={16} />}
+          onClick={() => void copy(assignment)}
+        />
+        <ActionMenu label={`Действия с заданием: ${assignment.title}`}>
+          <Link to={`${base}/${assignment.id}/edit`}>Редактировать</Link>
+          {assignment.status !== 'revoked' && (
+            <>
+              <button onClick={() => toggle(assignment)}>
+                {assignment.status === 'active' ? 'Отключить приём' : 'Включить приём'}
+              </button>
+              <button className="reception-danger-text" onClick={() => setRevokeId(assignment.id)}>
+                Отозвать ссылку
+              </button>
+            </>
+          )}
+          <button className="reception-danger-text" onClick={() => setDeleteId(assignment.id)}>
+            Удалить задание
+          </button>
+        </ActionMenu>
+      </div>
+    );
   }
 
   return (
     <div className="page reception-page">
-      <PageHeader
-        title={isLinks ? 'Ссылки для сдачи' : 'Задания'}
-        description={
-          isLinks
-            ? 'Бессрочные ссылки для новых работ, обновлений и команд.'
-            : 'Учебные задания и связанные с ними работы.'
-        }
-        actions={
-          <Link className="button primary" to={`${base}/new`}>
-            <Plus size={16} />
-            {isLinks ? 'Создать ссылку' : 'Создать задание'}
-          </Link>
-        }
-      />
-      <div className="toolbar reception-toolbar">
-        <SearchField
-          value={query}
-          onChange={setQuery}
-          label="Поиск задания"
-          placeholder="Поиск по названию…"
-        />
-        <select
-          aria-label="Состояние ссылки"
-          value={filter}
-          onChange={(event) => setFilter(event.target.value)}
-        >
-          <option value="all">Все состояния</option>
-          <option value="active">Активные</option>
-          <option value="disabled">Отключённые</option>
-          <option value="revoked">Отозванные</option>
-        </select>
-        <Button
-          onClick={() => {
-            setQuery('');
-            setFilter('all');
-          }}
-        >
-          Сбросить
-        </Button>
-      </div>
-      {isLinks && (
-        <Notice title="Ссылки без срока действия">
-          Вы можете временно отключить приём или отозвать ссылку. Уже принятые работы сохраняются. В
-          демоверсии изменения доступны только в этом браузере.
-        </Notice>
-      )}
-      {rows.length ? (
-        <Table label={isLinks ? 'Ссылки для сдачи' : 'Учебные задания'}>
-          <thead>
-            <tr>
-              <th scope="col">{isLinks ? 'Ссылка / задание' : 'Задание'}</th>
-              <th scope="col">Формат</th>
-              <th scope="col">Работы</th>
-              <th scope="col">Состояние</th>
-              <th scope="col">Действия</th>
-            </tr>
-          </thead>
-          <tbody>
-            {rows.map((assignment) => (
-              <tr key={assignment.id}>
-                <td>
-                  <Link className="text-link reception-title" to={`${base}/${assignment.id}/edit`}>
-                    {assignment.title}
-                  </Link>
-                  <small className="reception-row-note">Создано {formatDate(assignment.createdAt)}</small>
-                </td>
-                <td>
-                  {assignment.mode === 'both'
-                    ? 'Индивидуальные и групповые'
-                    : assignment.mode === 'team'
-                      ? 'Групповые'
-                      : 'Индивидуальные'}
-                </td>
-                <td>
-                  {
-                    state.works.filter((work) => work.assignmentId === assignment.id && !work.deletedAt)
-                      .length
-                  }
-                </td>
-                <td>
-                  <span className={`reception-state ${assignment.status}`}>
-                    {assignmentStatus[assignment.status]}
-                  </span>
-                </td>
-                <td>
-                  <div className="reception-row-actions">
-                    <Link className="text-link" to={`/submit/${assignment.id}`}>
-                      Открыть форму <ArrowUpRight size={14} />
-                    </Link>
-                    <Button
-                      variant="ghost"
-                      aria-label={`Скопировать ссылку: ${assignment.title}`}
-                      icon={<Copy size={16} />}
-                      onClick={() => void copy(assignment)}
-                    />
-                    <ActionMenu label={`Действия с заданием: ${assignment.title}`}>
-                      <Link to={`${base}/${assignment.id}/edit`}>Редактировать</Link>
-                      {assignment.status !== 'revoked' && (
-                        <>
-                          <button onClick={() => toggle(assignment)}>
-                            {assignment.status === 'active' ? 'Отключить приём' : 'Включить приём'}
-                          </button>
-                          <button
-                            className="reception-danger-text"
-                            onClick={() => setRevokeId(assignment.id)}
-                          >
-                            Отозвать ссылку
-                          </button>
-                        </>
-                      )}
-                      <button className="reception-danger-text" onClick={() => setDeleteId(assignment.id)}>
-                        Удалить задание
-                      </button>
-                    </ActionMenu>
-                  </div>
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </Table>
+      {disabled ? (
+        <>
+          <PageHeader
+            title="Ссылка отключена"
+            back={{ to: base, label: isLinks ? 'Ссылки для сдачи' : 'Задания' }}
+          />
+          <Notice title="Приём временно остановлен">
+            По ссылке «{disabled.title}» нельзя сдавать новые работы, отправлять обновления или присоединяться
+            к командам. Уже принятые материалы сохранены.
+          </Notice>
+          <div className="actions">
+            <Button variant="primary" onClick={() => toggle(disabled)}>
+              Включить приём
+            </Button>
+            <Button variant="danger" onClick={() => setRevokeId(disabled.id)}>
+              Отозвать ссылку
+            </Button>
+          </div>
+        </>
       ) : (
-        <EmptyState
-          title="Задания не найдены"
-          description={
-            query || filter !== 'all'
-              ? 'Измените поисковый запрос или сбросьте фильтры.'
-              : 'Создайте задание, чтобы показать сценарий сдачи работ.'
-          }
-          action={
+        <>
+          <PageHeader
+            title={isLinks ? 'Ссылки для сдачи' : 'Задания'}
+            description={
+              isLinks
+                ? 'Бессрочные ссылки для новых работ, обновлений и команд.'
+                : 'Учебные задания и связанные с ними работы.'
+            }
+            actions={
+              <Link className="button primary" to={`${base}/new`}>
+                <Plus size={16} />
+                {isLinks ? 'Создать ссылку' : 'Создать задание'}
+              </Link>
+            }
+          />
+          <div className="toolbar reception-toolbar">
+            <SearchField
+              value={query}
+              onChange={setQuery}
+              label="Поиск задания"
+              placeholder="Поиск по названию…"
+            />
+            <select
+              aria-label="Состояние ссылки"
+              value={filter}
+              onChange={(event) => setFilter(event.target.value)}
+            >
+              <option value="all">Все состояния</option>
+              <option value="active">Активные</option>
+              <option value="disabled">Отключённые</option>
+              <option value="revoked">Отозванные</option>
+            </select>
             <Button
               onClick={() => {
                 setQuery('');
                 setFilter('all');
               }}
             >
-              Сбросить фильтры
+              Сбросить
             </Button>
-          }
-        />
+          </div>
+          {isLinks && (
+            <Notice title="Ссылки без срока действия">
+              Вы можете временно отключить приём или отозвать ссылку. Уже принятые работы сохраняются. В
+              демоверсии изменения доступны только в этом браузере.
+            </Notice>
+          )}
+          {rows.length ? (
+            <>
+              <div className="reception-desktop-list">
+                <Table label={isLinks ? 'Ссылки для сдачи' : 'Учебные задания'}>
+                  <thead>
+                    <tr>
+                      <th scope="col">{isLinks ? 'Ссылка / задание' : 'Задание'}</th>
+                      <th scope="col">Формат</th>
+                      <th scope="col">Работы</th>
+                      <th scope="col">Состояние</th>
+                      <th scope="col">Действия</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {rows.map((assignment) => (
+                      <tr key={assignment.id}>
+                        <td>
+                          <Link className="text-link reception-title" to={`${base}/${assignment.id}/edit`}>
+                            {assignment.title}
+                          </Link>
+                          <small className="reception-row-note">
+                            Создано {formatDate(assignment.createdAt)}
+                          </small>
+                        </td>
+                        <td>
+                          {assignment.mode === 'both'
+                            ? 'Индивидуальные и групповые'
+                            : assignment.mode === 'team'
+                              ? 'Групповые'
+                              : 'Индивидуальные'}
+                        </td>
+                        <td>
+                          {
+                            state.works.filter(
+                              (work) => work.assignmentId === assignment.id && !work.deletedAt,
+                            ).length
+                          }
+                        </td>
+                        <td>
+                          <span className={`reception-state ${assignment.status}`}>
+                            {assignmentStatus[assignment.status]}
+                          </span>
+                        </td>
+                        <td>{assignmentActions(assignment)}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </Table>
+              </div>
+              <ul
+                className="reception-mobile-list"
+                aria-label={isLinks ? 'Ссылки для сдачи' : 'Учебные задания'}
+              >
+                {rows.map((assignment) => (
+                  <li className="reception-mobile-card" key={assignment.id}>
+                    <div className="reception-mobile-heading">
+                      <h2>
+                        <Link className="text-link" to={`${base}/${assignment.id}/edit`}>
+                          {assignment.title}
+                        </Link>
+                      </h2>
+                      <span className={`reception-state ${assignment.status}`}>
+                        {assignmentStatus[assignment.status]}
+                      </span>
+                    </div>
+                    <p>
+                      {assignment.mode === 'both'
+                        ? 'Индивидуальные и групповые'
+                        : assignment.mode === 'team'
+                          ? 'Групповые'
+                          : 'Индивидуальные'}
+                    </p>
+                    <dl className="reception-mobile-meta">
+                      <div>
+                        <dt>Создано</dt>
+                        <dd>{formatDate(assignment.createdAt)}</dd>
+                      </div>
+                      <div>
+                        <dt>Работы</dt>
+                        <dd>
+                          {
+                            state.works.filter(
+                              (work) => work.assignmentId === assignment.id && !work.deletedAt,
+                            ).length
+                          }
+                        </dd>
+                      </div>
+                    </dl>
+                    {assignmentActions(assignment)}
+                  </li>
+                ))}
+              </ul>
+            </>
+          ) : (
+            <EmptyState
+              title="Задания не найдены"
+              description={
+                query || filter !== 'all'
+                  ? 'Измените поисковый запрос или сбросьте фильтры.'
+                  : 'Создайте задание, чтобы показать сценарий сдачи работ.'
+              }
+              action={
+                <Button
+                  onClick={() => {
+                    setQuery('');
+                    setFilter('all');
+                  }}
+                >
+                  Сбросить фильтры
+                </Button>
+              }
+            />
+          )}
+        </>
       )}
       {revoke && (
         <Confirm
@@ -364,6 +385,7 @@ export function AssignmentsPage({ mode = 'assignments' }: { mode?: 'assignments'
               })
             ) {
               setRevokeId(null);
+              setParams({});
               notify('Ссылка отозвана. Работы сохранены.');
             }
           }}
@@ -440,6 +462,7 @@ export function AssignmentEditor() {
   const existing = state.assignments.find((item) => item.id === id);
   const [form, setForm] = useState<Assignment>(() => assignmentDefaults(existing));
   const [error, setError] = useState('');
+  const [catalogError, setCatalogError] = useState('');
   const [createdId, setCreatedId] = useState<string | null>(null);
   const base = location.pathname.startsWith('/links') ? '/links' : '/assignments';
   const isLink = base === '/links';
@@ -449,6 +472,7 @@ export function AssignmentEditor() {
     setForm(assignmentDefaults(existing));
     setCreatedId(null);
     setError('');
+    setCatalogError('');
     // Changes inside the open form should not be overwritten by unrelated store writes.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [id]);
@@ -459,8 +483,13 @@ export function AssignmentEditor() {
   function submit(event: FormEvent) {
     event.preventDefault();
     setError('');
+    setCatalogError('');
     if (!form.title.trim()) {
       setError('Введите название задания.');
+      return;
+    }
+    if (form.catalogId && !state.catalogs.some((catalog) => catalog.id === form.catalogId)) {
+      setCatalogError('Каталог больше не существует. Выберите другое расположение.');
       return;
     }
     if (editing && !existing) {
@@ -469,6 +498,8 @@ export function AssignmentEditor() {
     }
     const assignedId = existing?.id || makeId('assignment');
     const success = mutate((draft) => {
+      if (form.catalogId && !draft.catalogs.some((catalog) => catalog.id === form.catalogId))
+        throw new Error('Каталог больше не существует. Выберите другое расположение.');
       const next: Assignment = {
         ...form,
         id: assignedId,
@@ -595,12 +626,12 @@ export function AssignmentEditor() {
                 placeholder="Что нужно подготовить и приложить"
               />
             </Field>
-            <Field label="Каталог для принятых работ">
+            <Field label="Каталог для принятых работ" error={catalogError}>
               <select value={form.catalogId} onChange={(event) => set('catalogId', event.target.value)}>
                 <option value="">Без каталога</option>
-                {state.catalogs.map((catalog) => (
+                {catalogOptions(state.catalogs).map(({ catalog, path }) => (
                   <option key={catalog.id} value={catalog.id}>
-                    {catalog.name}
+                    {path}
                   </option>
                 ))}
               </select>
@@ -691,6 +722,7 @@ export function InboxPage() {
   const [busy, setBusy] = useState<string | null>(null);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const allCheckbox = useRef<HTMLInputElement>(null);
+  const mobileAllCheckbox = useRef<HTMLInputElement>(null);
   useEffect(
     () => () => {
       if (timer.current) clearTimeout(timer.current);
@@ -705,20 +737,39 @@ export function InboxPage() {
       (!group || work.groupId === group) &&
       (filter === 'all' ||
         (filter === 'attention'
-          ? ['pending', 'checking', 'blocked'].includes(latestStatus(work))
+          ? ['uploading', 'queued', 'pending', 'checking', 'blocked', 'error'].includes(latestStatus(work))
           : latestStatus(work) === filter)),
   );
   const allSelected = rows.length > 0 && rows.every((work) => selected.includes(work.id));
   const visibleSelected = rows.filter((work) => selected.includes(work.id));
-  const eligible = visibleSelected.filter((work) => latestStatus(work) === 'pending');
+  const eligible = visibleSelected.filter(
+    (work) => latestStatus(work) === 'pending' && work.status !== 'blocked',
+  );
   const currentActionWorks = state.works.filter((work) => action?.ids.includes(work.id) && !work.deletedAt);
-  const eligibleAction = currentActionWorks.filter((work) => latestStatus(work) === 'pending');
+  const eligibleAction = currentActionWorks.filter(
+    (work) => latestStatus(work) === 'pending' && work.status !== 'blocked',
+  );
   useEffect(() => {
-    if (allCheckbox.current) allCheckbox.current.indeterminate = !allSelected && visibleSelected.length > 0;
+    for (const checkbox of [allCheckbox.current, mobileAllCheckbox.current])
+      if (checkbox) checkbox.indeterminate = !allSelected && visibleSelected.length > 0;
   }, [allSelected, visibleSelected.length]);
 
   function checkWork(work: Work) {
     if (busy) return;
+    if (['uploading', 'queued', 'error'].includes(latestStatus(work))) {
+      const started = mutate((draft) => {
+        const current = draft.works.find((item) => item.id === work.id && !item.deletedAt);
+        if (!current) throw new Error('Работа больше не доступна.');
+        const version = current.versions.at(-1)!;
+        if (current.status === 'blocked' || version.status === 'blocked')
+          throw new Error('Работа находится в карантине. Откройте отчёт проверки.');
+        if (version.status === 'ready') return;
+        version.status = 'checking';
+        if (!current.versions.some((item) => item.status === 'ready')) current.status = 'checking';
+        logEvent(draft, 'Начата демонстрация проверки', current.title, 'info', current.id);
+      });
+      if (!started) return;
+    }
     setBusy(work.id);
     timer.current = setTimeout(() => {
       const ok = mutate((draft) => simulateCheck(draft, work.id));
@@ -739,13 +790,23 @@ export function InboxPage() {
       if (action.kind === 'approve') approveWorks(draft, ids);
       if (action.kind === 'delete') trashWorks(draft, ids);
       if (action.kind === 'reject') {
+        let changed = 0;
         for (const work of draft.works.filter((item) => ids.includes(item.id))) {
           const version = work.versions.at(-1)!;
-          if (version.status === 'blocked') continue;
+          if (
+            work.status === 'blocked' ||
+            !['pending', 'checking', 'queued', 'error'].includes(version.status)
+          )
+            continue;
           version.status = 'rejected';
           if (!work.versions.some((item) => item.status === 'ready')) work.status = 'rejected';
           if (reason.trim()) work.comment = `Причина отклонения: ${reason.trim()}`;
+          changed++;
         }
+        if (!changed)
+          throw new Error(
+            'Состояние работы изменилось. Отклонить можно только поступления, ожидающие решения.',
+          );
         logEvent(draft, 'Работы отклонены', reason.trim());
       }
     });
@@ -767,6 +828,54 @@ export function InboxPage() {
       setAction(null);
       setReason('');
     }
+  }
+
+  function workActions(work: Work) {
+    const status = latestStatus(work);
+    const quarantined = work.status === 'blocked' || status === 'blocked';
+    return (
+      <div className="reception-row-actions">
+        <Link className="text-link" to={`/security/report/${work.id}`}>
+          Отчёт <ArrowUpRight size={14} />
+        </Link>
+        {status === 'pending' && !quarantined && (
+          <Button variant="primary" onClick={() => setAction({ kind: 'approve', ids: [work.id] })}>
+            Одобрить
+          </Button>
+        )}
+        {['uploading', 'queued', 'checking', 'error'].includes(status) && !quarantined && (
+          <Button disabled={Boolean(busy)} onClick={() => checkWork(work)}>
+            {busy === work.id
+              ? 'Демонстрация…'
+              : status === 'error'
+                ? 'Повторить обработку (демо)'
+                : status === 'uploading'
+                  ? 'Завершить загрузку (демо)'
+                  : status === 'queued'
+                    ? 'Начать проверку (демо)'
+                    : 'Смоделировать проверку'}
+          </Button>
+        )}
+        <ActionMenu label={`Действия с работой: ${work.title}`}>
+          {['pending', 'checking', 'queued', 'error'].includes(status) && !quarantined && (
+            <button
+              onClick={() => {
+                setReason('');
+                setAction({ kind: 'reject', ids: [work.id] });
+              }}
+            >
+              Отклонить
+            </button>
+          )}
+          <button
+            className="reception-danger-text"
+            onClick={() => setAction({ kind: 'delete', ids: [work.id] })}
+          >
+            В корзину
+          </button>
+        </ActionMenu>
+      </div>
+    );
   }
 
   return (
@@ -812,7 +921,18 @@ export function InboxPage() {
         >
           <option value="attention">Требуют решения</option>
           <option value="all">Все статусы</option>
-          {(['checking', 'pending', 'ready', 'blocked', 'rejected'] as WorkStatus[]).map((status) => (
+          {(
+            [
+              'uploading',
+              'queued',
+              'checking',
+              'pending',
+              'ready',
+              'blocked',
+              'rejected',
+              'error',
+            ] as WorkStatus[]
+          ).map((status) => (
             <option key={status} value={status}>
               {statusLabels[status]}
             </option>
@@ -851,103 +971,125 @@ export function InboxPage() {
         </div>
       </div>
       {rows.length ? (
-        <Table label="Входящие работы">
-          <thead>
-            <tr>
-              <th className="reception-checkbox-cell" scope="col">
-                <input
-                  ref={allCheckbox}
-                  type="checkbox"
-                  aria-label="Выбрать все входящие работы"
-                  checked={allSelected}
-                  onChange={() => setSelected(allSelected ? [] : rows.map((work) => work.id))}
-                />
-              </th>
-              <th scope="col">Работа</th>
-              <th scope="col">Ученик / группа</th>
-              <th scope="col">Версия</th>
-              <th scope="col">Состояние</th>
-              <th scope="col">Действия</th>
-            </tr>
-          </thead>
-          <tbody>
-            {rows.map((work) => (
-              <tr key={work.id} className={selected.includes(work.id) ? 'is-selected' : ''}>
-                <td>
-                  <input
-                    type="checkbox"
-                    aria-label={`Выбрать ${work.title}`}
-                    checked={selected.includes(work.id)}
-                    onChange={(event) =>
-                      setSelected((current) =>
-                        event.target.checked
-                          ? [...current, work.id]
-                          : current.filter((item) => item !== work.id),
-                      )
-                    }
-                  />
-                </td>
-                <td>
-                  <Link className="text-link reception-title" to={`/work/${work.id}`}>
-                    {work.title}
-                  </Link>
-                  <small className="reception-row-note">
-                    {work.number} · {typeLabels[work.type]}
-                  </small>
-                </td>
-                <td>
-                  {names(state, work)}
-                  <small className="reception-row-note">{groupName(state, work.groupId)}</small>
-                </td>
-                <td>
-                  v{work.versions.at(-1)!.number}
-                  <small className="reception-row-note">{formatDate(work.updatedAt)}</small>
-                </td>
-                <td>
-                  <Status status={latestStatus(work)} />
-                </td>
-                <td>
-                  <div className="reception-row-actions">
-                    <Link className="text-link" to={`/security/report/${work.id}`}>
-                      Отчёт <ArrowUpRight size={14} />
-                    </Link>
-                    {latestStatus(work) === 'pending' && (
-                      <Button
-                        variant="primary"
-                        onClick={() => setAction({ kind: 'approve', ids: [work.id] })}
-                      >
-                        Одобрить
-                      </Button>
-                    )}
-                    {latestStatus(work) === 'checking' && (
-                      <Button disabled={Boolean(busy)} onClick={() => checkWork(work)}>
-                        {busy === work.id ? 'Демонстрация…' : 'Смоделировать проверку'}
-                      </Button>
-                    )}
-                    <ActionMenu label={`Действия с работой: ${work.title}`}>
-                      {['pending', 'checking'].includes(latestStatus(work)) && (
-                        <button
-                          onClick={() => {
-                            setReason('');
-                            setAction({ kind: 'reject', ids: [work.id] });
-                          }}
-                        >
-                          Отклонить
-                        </button>
-                      )}
-                      <button
-                        className="reception-danger-text"
-                        onClick={() => setAction({ kind: 'delete', ids: [work.id] })}
-                      >
-                        В корзину
-                      </button>
-                    </ActionMenu>
+        <>
+          <div className="reception-desktop-list">
+            <Table label="Входящие работы">
+              <thead>
+                <tr>
+                  <th className="reception-checkbox-cell" scope="col">
+                    <input
+                      ref={allCheckbox}
+                      type="checkbox"
+                      aria-label="Выбрать все входящие работы"
+                      checked={allSelected}
+                      onChange={() => setSelected(allSelected ? [] : rows.map((work) => work.id))}
+                    />
+                  </th>
+                  <th scope="col">Работа</th>
+                  <th scope="col">Ученик / группа</th>
+                  <th scope="col">Версия</th>
+                  <th scope="col">Состояние</th>
+                  <th scope="col">Действия</th>
+                </tr>
+              </thead>
+              <tbody>
+                {rows.map((work) => (
+                  <tr key={work.id} className={selected.includes(work.id) ? 'is-selected' : ''}>
+                    <td>
+                      <input
+                        type="checkbox"
+                        aria-label={`Выбрать ${work.title}`}
+                        checked={selected.includes(work.id)}
+                        onChange={(event) =>
+                          setSelected((current) =>
+                            event.target.checked
+                              ? [...current, work.id]
+                              : current.filter((item) => item !== work.id),
+                          )
+                        }
+                      />
+                    </td>
+                    <td>
+                      <Link className="text-link reception-title" to={`/work/${work.id}`}>
+                        {work.title}
+                      </Link>
+                      <small className="reception-row-note">
+                        {work.number} · {typeLabels[work.type]}
+                      </small>
+                    </td>
+                    <td>
+                      {names(state, work)}
+                      <small className="reception-row-note">{groupName(state, work.groupId)}</small>
+                    </td>
+                    <td>
+                      v{work.versions.at(-1)!.number}
+                      <small className="reception-row-note">{formatDate(work.updatedAt)}</small>
+                    </td>
+                    <td>
+                      <Status status={latestStatus(work)} />
+                    </td>
+                    <td>{workActions(work)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </Table>
+          </div>
+          <div className="reception-mobile-list">
+            <label className="reception-mobile-select-all">
+              <input
+                ref={mobileAllCheckbox}
+                type="checkbox"
+                aria-label="Выбрать все входящие работы"
+                checked={allSelected}
+                onChange={() => setSelected(allSelected ? [] : rows.map((work) => work.id))}
+              />
+              Выбрать все
+            </label>
+            <ul className="reception-mobile-items" aria-label="Входящие работы">
+              {rows.map((work) => (
+                <li
+                  className={`reception-mobile-card ${selected.includes(work.id) ? 'is-selected' : ''}`}
+                  key={work.id}
+                >
+                  <div className="reception-mobile-check-heading">
+                    <input
+                      type="checkbox"
+                      aria-label={`Выбрать ${work.title}`}
+                      checked={selected.includes(work.id)}
+                      onChange={(event) =>
+                        setSelected((current) =>
+                          event.target.checked
+                            ? [...current, work.id]
+                            : current.filter((item) => item !== work.id),
+                        )
+                      }
+                    />
+                    <div>
+                      <h2>
+                        <Link className="text-link" to={`/work/${work.id}`}>
+                          {work.title}
+                        </Link>
+                      </h2>
+                      <p className="reception-row-note">
+                        {work.number} · {typeLabels[work.type]}
+                      </p>
+                    </div>
                   </div>
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </Table>
+                  <p>
+                    {names(state, work)} · {groupName(state, work.groupId)}
+                  </p>
+                  <div className="reception-mobile-heading">
+                    <small>
+                      v{work.versions.at(-1)!.number} · {formatDate(work.updatedAt)}
+                    </small>
+                    <Status status={latestStatus(work)} />
+                  </div>
+                  {workActions(work)}
+                </li>
+              ))}
+            </ul>
+          </div>
+        </>
       ) : (
         <EmptyState
           title="Входящих работ нет"
@@ -1053,6 +1195,30 @@ export function SecurityPage({ mode }: { mode: 'quarantine' | 'reports' | 'event
     setRepeatId(null);
     setEventId(null);
   }, [mode]);
+
+  function reportActions(work: Work) {
+    return (
+      <div className="reception-row-actions">
+        <Link className="text-link" to={`/security/report/${work.id}`}>
+          Открыть отчёт <ArrowUpRight size={14} />
+        </Link>
+        {mode === 'quarantine' && (
+          <>
+            <Button variant="ghost" onClick={() => setRepeatId(work.id)}>
+              Повторить проверку
+            </Button>
+            <Button
+              variant="ghost"
+              className="reception-danger-text"
+              aria-label={`В корзину: ${work.title}`}
+              icon={<Trash2 size={16} />}
+              onClick={() => setDeleteId(work.id)}
+            />
+          </>
+        )}
+      </div>
+    );
+  }
   return (
     <div className="page reception-page">
       <PageHeader
@@ -1086,7 +1252,18 @@ export function SecurityPage({ mode }: { mode: 'quarantine' | 'reports' | 'event
                 <option value="error">Ошибка</option>
               </>
             ) : (
-              (['ready', 'pending', 'checking', 'blocked', 'rejected'] as WorkStatus[]).map((status) => (
+              (
+                [
+                  'ready',
+                  'pending',
+                  'uploading',
+                  'queued',
+                  'checking',
+                  'blocked',
+                  'rejected',
+                  'error',
+                ] as WorkStatus[]
+              ).map((status) => (
                 <option key={status} value={status}>
                   {statusLabels[status]}
                 </option>
@@ -1159,60 +1336,66 @@ export function SecurityPage({ mode }: { mode: 'quarantine' | 'reports' | 'event
           />
         )
       ) : works.length ? (
-        <Table label={title}>
-          <thead>
-            <tr>
-              <th scope="col">Работа</th>
-              <th scope="col">Файл / версия</th>
-              <th scope="col">Состояние</th>
-              <th scope="col">Действия</th>
-            </tr>
-          </thead>
-          <tbody>
+        <>
+          <div className="reception-desktop-list">
+            <Table label={title}>
+              <thead>
+                <tr>
+                  <th scope="col">Работа</th>
+                  <th scope="col">Файл / версия</th>
+                  <th scope="col">Состояние</th>
+                  <th scope="col">Действия</th>
+                </tr>
+              </thead>
+              <tbody>
+                {works.map((work) => (
+                  <tr key={work.id}>
+                    <td>
+                      <Link className="text-link reception-title" to={`/security/report/${work.id}`}>
+                        {work.title}
+                      </Link>
+                      <small className="reception-row-note">
+                        {work.number} · {groupName(state, work.groupId)}
+                      </small>
+                    </td>
+                    <td>
+                      {work.versions.at(-1)?.file?.name || 'Материал в архиве'}
+                      <small className="reception-row-note">
+                        Версия {work.versions.at(-1)?.number} · {formatDate(work.updatedAt)}
+                      </small>
+                    </td>
+                    <td>
+                      <Status status={latestStatus(work)} />
+                    </td>
+                    <td>{reportActions(work)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </Table>
+          </div>
+          <ul className="reception-mobile-list" aria-label={title}>
             {works.map((work) => (
-              <tr key={work.id}>
-                <td>
-                  <Link className="text-link reception-title" to={`/security/report/${work.id}`}>
+              <li className="reception-mobile-card" key={work.id}>
+                <h2>
+                  <Link className="text-link" to={`/security/report/${work.id}`}>
                     {work.title}
                   </Link>
-                  <small className="reception-row-note">
-                    {work.number} · {groupName(state, work.groupId)}
-                  </small>
-                </td>
-                <td>
-                  {work.versions.at(-1)?.file?.name || 'Материал в архиве'}
-                  <small className="reception-row-note">
+                </h2>
+                <p>
+                  {work.number} · {groupName(state, work.groupId)}
+                </p>
+                <p>{work.versions.at(-1)?.file?.name || 'Материал в архиве'}</p>
+                <div className="reception-mobile-heading">
+                  <small>
                     Версия {work.versions.at(-1)?.number} · {formatDate(work.updatedAt)}
                   </small>
-                </td>
-                <td>
                   <Status status={latestStatus(work)} />
-                </td>
-                <td>
-                  <div className="reception-row-actions">
-                    <Link className="text-link" to={`/security/report/${work.id}`}>
-                      Открыть отчёт <ArrowUpRight size={14} />
-                    </Link>
-                    {mode === 'quarantine' && (
-                      <>
-                        <Button variant="ghost" onClick={() => setRepeatId(work.id)}>
-                          Повторить проверку
-                        </Button>
-                        <Button
-                          variant="ghost"
-                          className="reception-danger-text"
-                          aria-label={`В корзину: ${work.title}`}
-                          icon={<Trash2 size={16} />}
-                          onClick={() => setDeleteId(work.id)}
-                        />
-                      </>
-                    )}
-                  </div>
-                </td>
-              </tr>
+                </div>
+                {reportActions(work)}
+              </li>
             ))}
-          </tbody>
-        </Table>
+          </ul>
+        </>
       ) : (
         <EmptyState
           title={mode === 'quarantine' ? 'Карантин пуст' : 'Отчёты не найдены'}
@@ -1328,14 +1511,21 @@ export function SecurityReportPage() {
   const status = latestStatus(work);
   const blocked = status === 'blocked' || work.status === 'blocked';
   const version = work.versions.at(-1)!;
+  const pendingCheck = ['uploading', 'queued', 'checking'].includes(status);
+  const checkEvent = state.events.find(
+    (event) =>
+      event.workId === work.id && /проверк|карантин|подозрительн/i.test(`${event.title} ${event.detail}`),
+  );
   const rows = [
     [
       'Структура файла',
       blocked
         ? 'Пример предупреждения'
-        : status === 'checking'
-          ? 'Ожидает демонстрации'
-          : 'Демонстрация завершена',
+        : status === 'error'
+          ? 'Ошибка обработки (демо)'
+          : pendingCheck
+            ? 'Ожидает демонстрации'
+            : 'Демонстрация завершена',
       blocked
         ? 'В тестовом сценарии обнаружен неподдерживаемый файл.'
         : 'Реальное содержимое не анализируется.',
@@ -1391,10 +1581,34 @@ export function SecurityReportPage() {
           </div>
           <Status status={status} />
         </div>
+        <dl className="reception-report-meta">
+          <div>
+            <dt>Файл в демозаписи</dt>
+            <dd>{version.file?.name || 'Без прикреплённого файла'}</dd>
+          </div>
+          <div>
+            <dt>Дата версии</dt>
+            <dd>{formatDate(version.date)}</dd>
+          </div>
+          <div>
+            <dt>Последнее событие проверки</dt>
+            <dd>
+              {checkEvent
+                ? `${formatDate(checkEvent.date)} · ${new Date(checkEvent.date).toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit', timeZone: 'Europe/Moscow' })} МСК`
+                : 'Сценарий ещё не запускался'}
+            </dd>
+          </div>
+        </dl>
         {blocked && (
           <Notice tone="danger" title="Сценарий: работа заблокирована">
             В этом примере есть предупреждение о содержимом. Обычное и массовое одобрение недоступны.
             Повторение демонстрации не снимает карантин.
+          </Notice>
+        )}
+        {status === 'error' && !blocked && (
+          <Notice tone="danger" title="Сценарий: ошибка обработки">
+            Обработка этой демонстрационной записи не завершена. Повторите сценарий проверки; одобрение до его
+            завершения недоступно.
           </Notice>
         )}
         <Table label="Этапы демонстрационной проверки">
@@ -1417,6 +1631,16 @@ export function SecurityReportPage() {
             ))}
           </tbody>
         </Table>
+        <p className="reception-recommendation">
+          <strong>Рекомендация: </strong>
+          {blocked
+            ? 'Запросите исправленный файл или переместите работу в корзину. Активное содержимое не открывается.'
+            : pendingCheck || status === 'error'
+              ? 'Завершите демонстрацию проверки перед решением об одобрении.'
+              : status === 'ready'
+                ? 'Одобренная версия сохранена. Повторный демонстрационный отчёт не отменяет одобрение.'
+                : 'Просмотрите сведения о работе и примите решение. Результат в этой версии является демонстрационным.'}
+        </p>
         {busy && (
           <div role="status" className="reception-scan-progress">
             <progress aria-label="Демонстрация проверки" />

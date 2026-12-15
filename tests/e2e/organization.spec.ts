@@ -101,8 +101,13 @@ test('updates team rules, regenerates and revokes a demo code, removes one membe
   );
   await page.getByLabel('Кто может обновлять работу').selectOption('creator');
   await page.getByLabel('Разрешить обновления', { exact: true }).uncheck();
-  await page.getByLabel('Разрешить присоединение', { exact: true }).uncheck();
-  await expect(page.getByText('Присоединение закрыто', { exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'Закрыть присоединение', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'Присоединение закрыто', exact: true })).toBeVisible();
+  await expect(page).toHaveURL(/\/teams\/history\?state=join-closed$/);
+  await expect(page.getByRole('region', { name: 'Участники команды' })).toHaveCount(0);
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await page.reload();
+  await expect(page.getByRole('heading', { name: 'Присоединение закрыто', exact: true })).toBeVisible();
   await page.getByRole('button', { name: 'Открыть присоединение', exact: true }).click();
   const changed = (await savedState(page)).works.find((work) => work.id === 'history')!;
   expect(changed.updatePolicy).toBe('creator');
@@ -121,8 +126,20 @@ test('updates team rules, regenerates and revokes a demo code, removes one membe
   expect(updatedStudent.revoked).toBe(false);
   await page.getByRole('button', { name: 'Готово', exact: true }).click();
 
-  await page.getByRole('button', { name: 'Удалить из команды: Ученик 02', exact: true }).click();
-  await page.getByRole('dialog').getByRole('button', { name: 'Удалить участников (1)', exact: true }).click();
+  const removeTrigger = page.getByRole('button', { name: 'Удалить из команды: Ученик 02', exact: true });
+  await removeTrigger.click();
+  await expect(page.getByRole('heading', { name: 'Удаление участника', exact: true })).toBeVisible();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  expect((await savedState(page)).works.find((work) => work.id === 'history')?.authors).toEqual([
+    'student-1',
+    'student-2',
+  ]);
+  await page.getByRole('button', { name: 'Отмена', exact: true }).click();
+  await expect(removeTrigger).toBeFocused();
+  await removeTrigger.click();
+  await page.reload();
+  await expect(page.getByRole('heading', { name: 'Удалить Ученик 02?', exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'Удалить участников (1)', exact: true }).click();
   await expect(page.getByRole('region', { name: 'Участники команды' }).getByRole('row')).toHaveCount(2);
   await page.reload();
   expect((await savedState(page)).works.find((work) => work.id === 'history')?.authors).toEqual([
@@ -133,23 +150,61 @@ test('updates team rules, regenerates and revokes a demo code, removes one membe
   await expect(page.getByRole('link', { name: 'Открыть работу Реформы Петра I', exact: true })).toBeVisible();
 });
 
-test('statistics shows one row per author, saves a common comment and downloads formula-safe filtered CSV', async ({
+test('team removal state rejects a creator and a stale member without changing their profiles or other work', async ({
+  page,
+}) => {
+  await page.goto('./#/teams/history?state=remove&member=student-1');
+  await expect(page.getByRole('heading', { name: 'Удаление участника', exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Удалить участников (1)', exact: true })).toBeDisabled();
+  await page.getByRole('button', { name: 'Отмена', exact: true }).click();
+  expect((await savedState(page)).works.find((work) => work.id === 'history')?.authors).toEqual([
+    'student-1',
+    'student-2',
+  ]);
+
+  await page.getByRole('button', { name: 'Удалить из команды: Ученик 02', exact: true }).click();
+  await page.evaluate((key) => {
+    const saved = JSON.parse(localStorage.getItem(key)!);
+    saved.works.find((work: { id: string }) => work.id === 'history').authors = ['student-1'];
+    localStorage.setItem(key, JSON.stringify(saved));
+  }, storageKey);
+  await page.reload();
+  await expect(page.getByText('Выбранные участники уже не входят в команду.', { exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Удалить участников (0)', exact: true })).toBeDisabled();
+  await page.getByRole('button', { name: 'Отмена', exact: true }).click();
+  const unchanged = await savedState(page);
+  expect(unchanged.students.some((student) => student.id === 'student-2')).toBe(true);
+  expect(unchanged.works.find((work) => work.id === 'peter')?.authors).toContain('student-2');
+});
+
+test('statistics keeps participant notes independent, preserves the work comment and exports safe filtered CSV', async ({
   page,
 }) => {
   await page.goto('./#/statistics');
   const table = page.getByRole('region', { name: 'Статистика по участникам' });
   await expect(table.getByRole('row')).toHaveCount(17);
   await expect(table.getByRole('link', { name: 'Интерактивная карта', exact: true })).toHaveCount(2);
-  await page
-    .getByRole('button', { name: 'Проверить список источников перед демонстрацией.', exact: true })
-    .first()
-    .click();
+  const historyRows = table.locator('tbody tr').filter({ hasText: 'Интерактивная карта' });
+  const firstAuthor = historyRows.filter({ hasText: 'Ученик 01' });
+  const secondAuthor = historyRows.filter({ hasText: 'Ученик 02' });
+  await firstAuthor.getByRole('button', { name: 'Добавить комментарий', exact: true }).click();
   const dialog = page.getByRole('dialog', { name: 'Комментарий к работе', exact: true });
+  await expect(dialog.getByLabel('Комментарий владельца')).toHaveValue('');
   await dialog.getByLabel('Комментарий владельца').fill(' =HYPERLINK("https://example.com")');
   await dialog.getByRole('button', { name: 'Сохранить комментарий', exact: true }).click();
   await expect(
     table.getByRole('button', { name: '=HYPERLINK("https://example.com")', exact: true }),
-  ).toHaveCount(2);
+  ).toHaveCount(1);
+  await secondAuthor.getByRole('button', { name: 'Добавить комментарий', exact: true }).click();
+  await expect(dialog.getByLabel('Комментарий владельца')).toHaveValue('');
+  await dialog.getByLabel('Комментарий владельца').fill('Вклад второго участника проверен');
+  await dialog.getByRole('button', { name: 'Сохранить комментарий', exact: true }).click();
+  const sharedWork = (await savedState(page)).works.find((work) => work.id === 'history')!;
+  expect(sharedWork.comment).toBe('Проверить список источников перед демонстрацией.');
+  expect(sharedWork.participantComments).toEqual({
+    'student-1': '=HYPERLINK("https://example.com")',
+    'student-2': 'Вклад второго участника проверен',
+  });
   await page.getByRole('searchbox', { name: 'Поиск в статистике' }).fill('Интерактивная карта');
   await expect(table.getByRole('row')).toHaveCount(3);
   const downloadPromise = page.waitForEvent('download');
@@ -161,16 +216,178 @@ test('statistics shows one row per author, saves a common comment and downloads 
   expect(csv).toContain('Ученик 01');
   expect(csv).toContain('Ученик 02');
   expect(csv).not.toContain('Ученик 03');
+  expect(csv).toContain('"Комментарий об участнике";"Общий комментарий к работе"');
+  expect(csv).toContain('Вклад второго участника проверен');
+  expect(csv.match(/HYPERLINK/g)).toHaveLength(1);
   await page.reload();
   await expect(
     page.getByRole('button', { name: '=HYPERLINK("https://example.com")', exact: true }),
-  ).toHaveCount(2);
+  ).toHaveCount(1);
+  await firstAuthor.getByRole('button', { name: '=HYPERLINK("https://example.com")', exact: true }).click();
+  await dialog.getByRole('button', { name: 'Очистить комментарий', exact: true }).click();
+  await dialog.getByRole('button', { name: 'Сохранить комментарий', exact: true }).click();
+  await expect(firstAuthor.getByRole('button', { name: 'Добавить комментарий', exact: true })).toBeVisible();
+  await expect(
+    secondAuthor.getByRole('button', { name: 'Вклад второго участника проверен', exact: true }),
+  ).toBeVisible();
+  expect((await savedState(page)).works.find((work) => work.id === 'history')?.comment).toBe(
+    sharedWork.comment,
+  );
   await page.getByLabel('Фильтр по группе').selectOption('group-2');
   await page.getByLabel('Фильтр по типу работы').selectOption('site');
   await page.getByLabel('Фильтр по решению').selectOption('ready');
   await expect(table.getByRole('row')).toHaveCount(2);
   await expect(table).toContainText('Ученик 03');
   await expect(table).toContainText('Исторический квиз');
+});
+
+test('statistics assignment filter combines with group, format, decision and search and resets completely', async ({
+  page,
+}) => {
+  const seed = createSeed();
+  seed.works.find((work) => work.id === 'city')!.assignmentId = 'design-project';
+  seed.works.find((work) => work.id === 'pdf')!.assignmentId = 'design-project';
+  await page.goto('./#/statistics');
+  await page.evaluate(({ seed, key }) => localStorage.setItem(key, JSON.stringify(seed)), {
+    seed,
+    key: storageKey,
+  });
+  await page.reload();
+  const table = page.getByRole('region', { name: 'Статистика по участникам' });
+  await page.getByLabel('Фильтр по заданию', { exact: true }).selectOption('design-project');
+  await expect(table.locator('tbody tr')).toHaveCount(2);
+  await expect(table).toContainText('Город и время');
+  await expect(table).toContainText('Источники по истории');
+  await expect(table).not.toContainText('Интерактивная карта');
+  await page.getByLabel('Фильтр по группе').selectOption('group-2');
+  await page.getByLabel('Фильтр по типу работы').selectOption('pdf');
+  await page.getByLabel('Фильтр по решению').selectOption('ready');
+  await page.getByRole('searchbox', { name: 'Поиск в статистике' }).fill('Источники');
+  await expect(table.locator('tbody tr')).toHaveCount(1);
+  await expect(table).toContainText('Ученик 03');
+  const downloadPromise = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'Экспорт CSV', exact: true }).click();
+  const csv = await readFile((await (await downloadPromise).path())!, 'utf8');
+  expect(csv).toContain('Архитектура города');
+  expect(csv).toContain('Источники по истории');
+  expect(csv).not.toContain('Город и время');
+  await page.getByLabel('Фильтр по типу работы').selectOption('site');
+  await expect(
+    page.getByRole('heading', { name: 'Нет записей по выбранным условиям', exact: true }),
+  ).toBeVisible();
+  await page.getByRole('button', { name: 'Сбросить', exact: true }).click();
+  await expect(page.getByLabel('Фильтр по заданию', { exact: true })).toHaveValue('');
+  await expect(page.getByLabel('Фильтр по группе')).toHaveValue('');
+  await expect(page.getByLabel('Фильтр по типу работы')).toHaveValue('');
+  await expect(page.getByLabel('Фильтр по решению')).toHaveValue('');
+  await expect(page.getByRole('searchbox', { name: 'Поиск в статистике' })).toHaveValue('');
+  await expect(table.locator('tbody tr')).toHaveCount(16);
+});
+
+test('statistics column sorting changes row order in both directions and exposes aria-sort', async ({
+  page,
+}) => {
+  await page.goto('./#/statistics');
+  const table = page.getByRole('region', { name: 'Статистика по участникам' });
+  const studentSort = table.getByRole('button', { name: 'Сортировать: Ученик / группа', exact: true });
+  await studentSort.click();
+  await expect(studentSort.locator('..')).toHaveAttribute('aria-sort', 'ascending');
+  await expect(table.locator('tbody tr').first()).toContainText('Ученик 01');
+  await studentSort.click();
+  await expect(studentSort.locator('..')).toHaveAttribute('aria-sort', 'descending');
+  await expect(table.locator('tbody tr').first()).toContainText('Ученик 06');
+  await expect(page.getByLabel('Сортировка статистики')).toHaveValue('student-desc');
+  const dateSort = table.getByRole('button', { name: 'Сортировать: Сдача / версия', exact: true });
+  await dateSort.click();
+  await expect(dateSort.locator('..')).toHaveAttribute('aria-sort', 'ascending');
+  await expect(table.locator('tbody tr').first().locator('time.org-date-full')).toHaveAttribute(
+    'datetime',
+    '2026-12-06T09:00:00.000Z',
+  );
+  await dateSort.click();
+  await expect(dateSort.locator('..')).toHaveAttribute('aria-sort', 'descending');
+  await expect(table.locator('tbody tr').first().locator('time.org-date-full')).toHaveAttribute(
+    'datetime',
+    '2026-12-08T11:32:00.000Z',
+  );
+  const workSort = table.getByRole('button', { name: 'Сортировать: Работа', exact: true });
+  await workSort.click();
+  await expect(table.locator('tbody tr').first()).toContainText('Архив с предупреждением');
+  await workSort.click();
+  await expect(table.locator('tbody tr').first()).toContainText('Чертёж учебного макета');
+});
+
+for (const width of [320, 768, 1024]) {
+  test(`statistics at ${width}px keeps four intended columns and opens participant details with independent notes`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width, height: 1000 });
+    await page.goto('./#/statistics');
+    const table = page.getByRole('region', { name: 'Статистика по участникам' });
+    await expect(table.getByRole('columnheader')).toHaveCount(4);
+    for (const name of ['Ученик / группа', 'Работа', 'Сдача / версия', 'Решение']) {
+      await expect(table.getByRole('button', { name: `Сортировать: ${name}`, exact: true })).toBeVisible();
+    }
+    const geometry = await table.evaluate((element) => ({
+      width: element.clientWidth,
+      content: element.scrollWidth,
+      documentWidth: document.documentElement.scrollWidth,
+      viewport: window.innerWidth,
+    }));
+    expect(geometry.content).toBeLessThanOrEqual(geometry.width + 1);
+    expect(geometry.documentWidth).toBeLessThanOrEqual(geometry.viewport);
+    const trigger = table.getByRole('button', {
+      name: 'Сведения об участнике: Ученик 02, Интерактивная карта',
+      exact: true,
+    });
+    await trigger.focus();
+    await page.keyboard.press('Enter');
+    const details = page.getByRole('region', { name: 'Сведения и комментарий участника', exact: true });
+    await expect(page).toHaveURL(/\/statistics\?work=history&participant=student-2$/);
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+    await expect(details.getByText('Проект по истории', { exact: true })).toBeVisible();
+    await expect(details.locator('time[datetime="2026-12-06T09:00:00.000Z"]')).toBeVisible();
+    await expect(details.locator('time[datetime="2026-12-08T11:32:00.000Z"]')).toBeVisible();
+    await details.getByLabel('Комментарий владельца').fill(`Личная заметка ${width}`);
+    await details.getByRole('button', { name: 'Сохранить комментарий', exact: true }).click();
+    await expect(details).toBeHidden();
+    await expect(trigger).toBeFocused();
+    const state = await savedState(page);
+    const work = state.works.find((item) => item.id === 'history')!;
+    expect(work.participantComments['student-2']).toBe(`Личная заметка ${width}`);
+    expect(work.participantComments['student-1']).toBeUndefined();
+    const firstAuthorRow = table
+      .locator('tbody tr')
+      .filter({ hasText: 'Интерактивная карта' })
+      .filter({ hasText: 'Ученик 01' });
+    await firstAuthorRow.locator('time.org-date-compact').click();
+    await expect(details).toBeVisible();
+    await expect(details.getByLabel('Комментарий владельца')).toHaveValue('');
+    await details.getByLabel('Комментарий владельца').fill('Несохранённая заметка');
+    await page.goBack();
+    await expect(details).toBeHidden();
+    expect(
+      (await savedState(page)).works.find((work) => work.id === 'history')?.participantComments['student-1'],
+    ).toBeUndefined();
+    await page.goForward();
+    await page.reload();
+    await expect(details).toBeVisible();
+    await expect(details.getByLabel('Комментарий владельца')).toHaveValue('');
+    await expect(page.getByRole('heading', { name: 'Сведения об участнике', exact: true })).toBeFocused();
+  });
+}
+
+test('participant details recover from an invalid or removed participant without creating a note', async ({
+  page,
+}) => {
+  await page.goto('./#/statistics?work=history&participant=student-missing');
+  await expect(page.getByRole('heading', { name: 'Запись участника недоступна', exact: true })).toBeVisible();
+  await expect(page.getByLabel('Комментарий владельца')).toHaveCount(0);
+  await page.getByRole('button', { name: 'К статистике', exact: true }).click();
+  await expect(page.getByRole('region', { name: 'Статистика по участникам' })).toBeVisible();
+  expect((await savedState(page)).works.find((work) => work.id === 'history')?.participantComments).toEqual(
+    {},
+  );
 });
 
 test('trash supports cancellation after reload, restoration and completion after leaving the page', async ({
@@ -258,6 +475,9 @@ test('all organization routes fit a 320 px viewport without document overflow', 
     '/students/student-1',
     '/groups/group-1',
     '/teams/history',
+    '/statistics?work=history&participant=student-2',
+    '/statistics?work=history&participant=missing',
+    '/teams/history?state=remove&member=student-2',
   ]) {
     await page.goto(`./#${route}`);
     await expect(page.locator('main h1')).toBeVisible();
@@ -270,4 +490,8 @@ test('all organization routes fit a 320 px viewport without document overflow', 
     expect(sizes.document, route).toBeLessThanOrEqual(sizes.viewport);
     expect(sizes.body, route).toBeLessThanOrEqual(sizes.viewport);
   }
+  await page.goto('./#/teams/history');
+  await page.getByRole('button', { name: 'Закрыть присоединение', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'Присоединение закрыто', exact: true })).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
 });

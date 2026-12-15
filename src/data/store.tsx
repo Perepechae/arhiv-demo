@@ -1,7 +1,9 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
-import { type DemoState } from './schema';
+import { stateSchema, type DemoState } from './schema';
 import { createSeed } from './seed';
 import { finalizeDeletes, parseState, STORAGE_KEY } from './operations';
+import { clearPublishingMemory } from './publishing';
+import { clearStudentSession } from './student-session';
 
 interface Toast {
   id: number;
@@ -22,18 +24,20 @@ const Context = createContext<Store | null>(null);
 export function StoreProvider({ children }: { children: ReactNode }) {
   const [initial] = useState(() => {
     try {
-      return { ...parseState(localStorage.getItem(STORAGE_KEY)), blocked: false };
+      const raw = localStorage.getItem(STORAGE_KEY);
+      return { ...parseState(raw), raw, blocked: false };
     } catch {
-      return { state: createSeed(), recovered: false, blocked: true };
+      return { state: createSeed(), raw: null, recovered: false, blocked: true };
     }
   });
   const [state, setState] = useState(initial.state);
   const ref = useRef(state);
+  const recovery = useRef(initial.recovered ? initial.raw : null);
   const [storageWarning, setStorageWarning] = useState(
     initial.blocked
       ? 'Хранилище браузера недоступно. Изменения сохранятся только в этой вкладке.'
       : initial.recovered
-        ? 'Повреждённые или устаревшие демоданные восстановлены.'
+        ? 'Сохранённые данные не удалось прочитать. Открыты демонстрационные примеры; исходная запись будет сохранена отдельно перед изменениями.'
         : '',
   );
   const [toast, setToast] = useState<Toast | null>(null);
@@ -46,6 +50,11 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     ref.current = next;
     setState(next);
     try {
+      if (recovery.current) {
+        // A failed migration must never overwrite the user's only stored copy.
+        localStorage.setItem(`${STORAGE_KEY}:recovery:${Date.now()}`, recovery.current);
+        recovery.current = null;
+      }
       localStorage.setItem(STORAGE_KEY, JSON.stringify(next));
     } catch {
       setStorageWarning('Браузер не смог сохранить изменения. Данные доступны только до закрытия вкладки.');
@@ -57,7 +66,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         const next = structuredClone(ref.current);
         fn(next);
         next.revision++;
-        persist(next);
+        persist(stateSchema.parse(next));
         return true;
       } catch (error) {
         notify(error instanceof Error ? error.message : 'Не удалось выполнить действие.');
@@ -67,11 +76,18 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     [notify, persist],
   );
   const reset = useCallback(() => {
+    try {
+      for (const key of Object.keys(localStorage))
+        if (key.startsWith('arhiv-demo:') && key !== STORAGE_KEY) localStorage.removeItem(key);
+    } catch {
+      /* A blocked browser still supports the in-memory reset. */
+    }
+    clearPublishingMemory();
+    clearStudentSession();
     persist(createSeed());
     setToast(null);
     try {
       sessionStorage.removeItem('arhiv-demo:owner');
-      sessionStorage.removeItem('arhiv-demo:student');
     } catch {
       /* optional demo session */
     }
@@ -104,7 +120,15 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     const listener = (e: StorageEvent) => {
       if (e.key === STORAGE_KEY) {
-        const next = parseState(e.newValue).state;
+        const parsed = parseState(e.newValue);
+        if (parsed.recovered) {
+          recovery.current = e.newValue;
+          setStorageWarning(
+            'Данные другой вкладки не удалось прочитать. Изменения в этой вкладке сохранены.',
+          );
+          return;
+        }
+        const next = parsed.state;
         ref.current = next;
         setState(next);
       }

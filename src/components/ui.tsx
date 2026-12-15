@@ -14,6 +14,30 @@ import { ArrowLeft, ArrowUpRight, Check, ChevronDown, FileUp, LoaderCircle, Sear
 import { Link } from 'react-router-dom';
 import { inspectFile, formatBytes } from '../data/operations';
 import { statusLabels, type FileMeta, type WorkStatus } from '../data/schema';
+import { useStore } from '../data/store';
+
+export function DemoToast() {
+  const { toast, dismissToast } = useStore();
+  if (!toast) return null;
+  return (
+    <div className="toast" role="status">
+      <span>{toast.message}</span>
+      {toast.undo && (
+        <button
+          onClick={() => {
+            dismissToast();
+            toast.undo?.();
+          }}
+        >
+          Отменить
+        </button>
+      )}
+      <button aria-label="Скрыть уведомление" onClick={dismissToast}>
+        <X size={15} />
+      </button>
+    </div>
+  );
+}
 
 export function Button({
   variant = 'secondary',
@@ -156,18 +180,22 @@ export function EmptyState({
     </div>
   );
 }
+let openModalCount = 0;
+let originalBodyOverflow = '';
 export function Modal({
   title,
   children,
   onClose,
   wide = false,
   small = false,
+  className = '',
 }: {
   title: string;
   children: ReactNode;
   onClose: () => void;
   wide?: boolean;
   small?: boolean;
+  className?: string;
 }) {
   const ref = useRef<HTMLDialogElement>(null);
   const titleId = useId();
@@ -175,18 +203,20 @@ export function Modal({
     const dialog = ref.current;
     const previous = document.activeElement as HTMLElement | null;
     if (dialog && !dialog.open) dialog.showModal();
-    const old = document.body.style.overflow;
+    if (openModalCount === 0) originalBodyOverflow = document.body.style.overflow;
+    openModalCount++;
     document.body.style.overflow = 'hidden';
     return () => {
       dialog?.close();
-      document.body.style.overflow = old;
-      previous?.focus();
+      openModalCount = Math.max(0, openModalCount - 1);
+      document.body.style.overflow = openModalCount ? 'hidden' : originalBodyOverflow;
+      if (previous?.isConnected) previous.focus();
     };
   }, []);
   return (
     <dialog
       ref={ref}
-      className={`modal ${wide ? 'modal-wide' : ''} ${small ? 'modal-small' : ''}`}
+      className={`modal ${wide ? 'modal-wide' : ''} ${small ? 'modal-small' : ''} ${className}`}
       aria-labelledby={titleId}
       onCancel={(e) => {
         e.preventDefault();
@@ -262,10 +292,16 @@ export function Confirm({
 export function FileDrop({
   value,
   onChange,
+  emptyTitle = 'Перетащите файл или архив сюда',
+  typesText = 'ZIP, PDF, DOCX, PPTX, изображения и другие файлы',
+  accept,
   onError,
 }: {
   value: FileMeta | null;
   onChange: (file: FileMeta | null) => void;
+  emptyTitle?: string;
+  typesText?: string;
+  accept?: string;
   onError?: (text: string) => void;
 }) {
   const inputRef = useRef<HTMLInputElement>(null);
@@ -306,6 +342,7 @@ export function FileDrop({
           className="visually-hidden"
           type="file"
           aria-label="Прикрепить тестовый файл"
+          accept={accept}
           ref={inputRef}
           onChange={(e) => void pick(e.target.files?.[0])}
           disabled={busy}
@@ -317,10 +354,8 @@ export function FileDrop({
         ) : (
           <FileUp size={28} strokeWidth={1.5} />
         )}
-        <strong>
-          {busy ? 'Читаем сведения о файле…' : value ? value.name : 'Перетащите файл или архив сюда'}
-        </strong>
-        <p>{value ? formatBytes(value.size) : 'ZIP, PDF, DOCX, PPTX, изображения и другие файлы'}</p>
+        <strong>{busy ? 'Читаем сведения о файле…' : value ? value.name : emptyTitle}</strong>
+        <p>{value ? formatBytes(value.size) : typesText}</p>
         <Button
           type="button"
           variant={value ? 'secondary' : 'primary'}
@@ -400,6 +435,7 @@ export function Dropdown({
 }) {
   const [open, setOpen] = useState(false);
   const [position, setPosition] = useState({ top: 0, left: 0 });
+  const [portalHost, setPortalHost] = useState<HTMLElement | null>(null);
   const button = useRef<HTMLButtonElement>(null);
   const panel = useRef<HTMLDivElement>(null);
   const panelId = useId();
@@ -429,6 +465,22 @@ export function Dropdown({
         button.current?.focus();
       }
       if (!panel.current?.contains(event.target as Node)) return;
+      if (event.key === 'Tab') {
+        event.preventDefault();
+        const scope = button.current?.closest('dialog') || document;
+        const controls = Array.from(
+          scope.querySelectorAll<HTMLElement>(
+            'button:not(:disabled),a[href],input:not(:disabled),select:not(:disabled),textarea:not(:disabled),[tabindex="0"]',
+          ),
+        ).filter(
+          (element) =>
+            element.getClientRects().length > 0 && !panel.current?.contains(element) && element.tabIndex >= 0,
+        );
+        const index = controls.indexOf(button.current!);
+        setOpen(false);
+        controls[(index + (event.shiftKey ? -1 : 1) + controls.length) % controls.length]?.focus();
+        return;
+      }
       const items = Array.from(panel.current.querySelectorAll<HTMLElement>('button:not(:disabled),a[href]'));
       const current = items.indexOf(document.activeElement as HTMLElement);
       if (['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) {
@@ -484,10 +536,14 @@ export function Dropdown({
         aria-label={label}
         aria-expanded={open}
         aria-controls={open ? panelId : undefined}
-        onClick={() => setOpen((value) => !value)}
+        onClick={(event) => {
+          setPortalHost(event.currentTarget.closest('dialog') || document.body);
+          setOpen((value) => !value);
+        }}
         onKeyDown={(event) => {
           if (event.key === 'ArrowDown') {
             event.preventDefault();
+            setPortalHost(event.currentTarget.closest('dialog') || document.body);
             setOpen(true);
           }
         }}
@@ -512,7 +568,7 @@ export function Dropdown({
           >
             {children}
           </div>,
-          document.body,
+          portalHost || document.body,
         )}
     </div>
   );

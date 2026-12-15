@@ -1,6 +1,9 @@
 import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from 'react';
-import { Link, useParams } from 'react-router-dom';
+import { Link, useParams, useSearchParams } from 'react-router-dom';
 import {
+  ArrowDown,
+  ArrowUp,
+  ArrowUpDown,
   Copy,
   Download,
   Eye,
@@ -54,6 +57,65 @@ interface StatisticRow {
   status: WorkStatus;
   version: number;
   date: string;
+  assignmentName: string;
+  comment: string;
+}
+
+type StatisticSortKey = 'student' | 'work' | 'date' | 'status' | 'comment';
+type StatisticSort = { key: StatisticSortKey; direction: 'asc' | 'desc' };
+const statisticSortOptions: {
+  value: string;
+  key: StatisticSortKey;
+  direction: StatisticSort['direction'];
+  label: string;
+}[] = [
+  { value: 'new', key: 'date', direction: 'desc', label: 'Сначала новые' },
+  { value: 'old', key: 'date', direction: 'asc', label: 'Сначала старые' },
+  { value: 'student', key: 'student', direction: 'asc', label: 'По ученику · А–Я' },
+  { value: 'student-desc', key: 'student', direction: 'desc', label: 'По ученику · Я–А' },
+  { value: 'work', key: 'work', direction: 'asc', label: 'По работе · А–Я' },
+  { value: 'work-desc', key: 'work', direction: 'desc', label: 'По работе · Я–А' },
+  { value: 'status', key: 'status', direction: 'asc', label: 'По решению · А–Я' },
+  { value: 'status-desc', key: 'status', direction: 'desc', label: 'По решению · Я–А' },
+  { value: 'comment', key: 'comment', direction: 'asc', label: 'По комментарию · А–Я' },
+  { value: 'comment-desc', key: 'comment', direction: 'desc', label: 'По комментарию · Я–А' },
+];
+const statisticDateTime = new Intl.DateTimeFormat('ru-RU', {
+  day: 'numeric',
+  month: 'long',
+  year: 'numeric',
+  hour: '2-digit',
+  minute: '2-digit',
+  timeZone: 'Europe/Moscow',
+});
+const statisticShortDate = new Intl.DateTimeFormat('ru-RU', {
+  day: '2-digit',
+  month: '2-digit',
+  timeZone: 'Europe/Moscow',
+});
+
+function useOwnerStateFocus(stateKey: string) {
+  const pageRef = useRef<HTMLDivElement>(null);
+  const returnSelectorRef = useRef('');
+  const previousState = useRef('');
+  useEffect(() => {
+    const returning = Boolean(previousState.current) && !stateKey;
+    previousState.current = stateKey;
+    const frame = requestAnimationFrame(() => {
+      if (stateKey) {
+        const heading = pageRef.current?.querySelector('h1');
+        if (heading) {
+          heading.tabIndex = -1;
+          heading.focus({ preventScroll: true });
+          window.scrollTo(0, 0);
+        }
+      } else if (returning && returnSelectorRef.current) {
+        pageRef.current?.querySelector<HTMLElement>(returnSelectorRef.current)?.focus();
+      }
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [stateKey]);
+  return { pageRef, returnSelectorRef };
 }
 
 const normalized = (value: string) => value.trim().toLocaleLowerCase('ru-RU');
@@ -94,6 +156,9 @@ export function getStatisticsRows(state: DemoState): StatisticRow[] {
         status: latest?.status || work.status,
         version: latest?.number || 1,
         date: latest?.date || work.updatedAt,
+        assignmentName:
+          state.assignments.find((assignment) => assignment.id === work.assignmentId)?.title || 'Без задания',
+        comment: work.participantComments[authorId] || '',
       };
     }),
   );
@@ -804,8 +869,8 @@ export function GroupDetailPage() {
         )}
       </section>
       <Notice title="Профиль и работы связаны">
-        Изменения профиля отображаются в списках и статистике. Содержимое работ и комментарии остаются общими
-        для всех их авторов.
+        Изменения профиля отображаются в списках и статистике. Командная работа хранится в одном экземпляре;
+        личные заметки об участниках доступны в статистике.
       </Notice>
       {adding && <StudentDialog initialGroupId={group.id} onClose={() => setAdding(false)} />}
       {editing && <GroupDialog group={group} onClose={() => setEditing(false)} />}
@@ -1143,15 +1208,18 @@ function TeamsPage() {
 
 export function TeamDetailPage() {
   const { id: workId } = useParams();
+  const [params, setParams] = useSearchParams();
   const { state, mutate, notify } = useStore();
   const [selected, setSelected] = useState<string[]>([]);
-  const [removing, setRemoving] = useState<string[] | null>(null);
   const [action, setAction] = useState<AccessAction | null>(null);
   const [codes, setCodes] = useState<string[] | null>(null);
+  const mode = params.get('state');
+  const removing = mode === 'remove' ? params.getAll('member') : null;
+  const { pageRef, returnSelectorRef } = useOwnerStateFocus(mode || '');
   const work = state.works.find((item) => item.id === workId && item.team && !item.deletedAt);
   if (!work)
     return (
-      <div className="page organization-page">
+      <div className="page organization-page" ref={pageRef}>
         <PageHeader title="Команда не найдена" back={{ to: '/teams', label: 'Все команды' }} />
         <EmptyState
           title="Групповая работа недоступна"
@@ -1164,23 +1232,40 @@ export function TeamDetailPage() {
   const members = work.authors.flatMap((author) => state.students.filter((student) => student.id === author));
   const currentSelection = selected.filter((studentId) => work.authors.includes(studentId));
   const removable = currentSelection.filter((studentId) => studentId !== creatorId);
+  const removingMembers = members.filter((member) => removing?.includes(member.id));
   const assignment = state.assignments.find((item) => item.id === work.assignmentId);
   const invitation = localLink(
     `/submit/${work.assignmentId || 'history-project'}/join?work=${encodeURIComponent(work.id)}`,
   );
+  function showState(nextState: 'join-closed' | 'remove', memberIds: string[] = []) {
+    const next = new URLSearchParams(params);
+    next.set('state', nextState);
+    next.delete('member');
+    memberIds.forEach((memberId) => next.append('member', memberId));
+    setParams(next);
+  }
+  function closeState() {
+    const next = new URLSearchParams(params);
+    next.delete('state');
+    next.delete('member');
+    setParams(next, { replace: true });
+  }
+  function requestRemoval(memberIds: string[], selector: string) {
+    returnSelectorRef.current = selector;
+    showState('remove', memberIds);
+  }
   function update(
     patch: Partial<Pick<Work, 'updatesAllowed' | 'joinAllowed' | 'updatePolicy'>>,
     message: string,
   ) {
-    if (
-      mutate((draft) => {
-        const target = draft.works.find((item) => item.id === workId && !item.deletedAt);
-        if (!target) throw new Error('Работа больше не доступна.');
-        Object.assign(target, patch);
-        logEvent(draft, message, target.title, 'info', target.id);
-      })
-    )
-      notify(message);
+    const success = mutate((draft) => {
+      const target = draft.works.find((item) => item.id === workId && !item.deletedAt);
+      if (!target) throw new Error('Работа больше не доступна.');
+      Object.assign(target, patch);
+      logEvent(draft, message, target.title, 'info', target.id);
+    });
+    if (success) notify(message);
+    return success;
   }
   function removeMembers() {
     if (!removing?.length) return;
@@ -1195,11 +1280,66 @@ export function TeamDetailPage() {
     if (success) {
       notify('Участники удалены из этой команды. Их другие работы сохранены.');
       setSelected([]);
-      setRemoving(null);
+      returnSelectorRef.current = '[data-team-join]';
+      closeState();
     }
   }
+  if (mode === 'join-closed' && !work.joinAllowed)
+    return (
+      <div className="page organization-page org-state-page" ref={pageRef}>
+        <PageHeader title="Присоединение закрыто" description={`${work.title} · ${work.number}`} />
+        <Notice title="Новые участники не могут присоединиться">
+          Приглашение в эту команду отключено. Состав команды, работы и личные данные доступа сохранены.
+        </Notice>
+        <div className="org-state-actions">
+          <Button
+            variant="primary"
+            onClick={() => {
+              if (update({ joinAllowed: true }, 'Присоединение к команде открыто.')) closeState();
+            }}
+          >
+            Открыть присоединение
+          </Button>
+        </div>
+      </div>
+    );
+  if (removing)
+    return (
+      <div className="page organization-page org-state-page" ref={pageRef}>
+        <PageHeader title="Удаление участника" description={`${work.title} · ${work.number}`} />
+        <section className="panel org-removal-panel" aria-labelledby="team-removal-title">
+          <h2 id="team-removal-title">
+            {removingMembers.length === 1
+              ? `Удалить ${removingMembers[0].name}?`
+              : `Удалить участников (${removingMembers.length})?`}
+          </h2>
+          <Notice tone="danger">
+            Участники потеряют возможность обновлять эту работу. Их профили и остальные работы сохранятся.
+            {removing.includes(creatorId) && ' Создателя команды удалить нельзя.'}
+          </Notice>
+          {removingMembers.length > 1 && (
+            <ul className="org-confirm-list">
+              {removingMembers.map((member) => (
+                <li key={member.id}>{member.name}</li>
+              ))}
+            </ul>
+          )}
+          {!removingMembers.length && <p>Выбранные участники уже не входят в команду.</p>}
+          <div className="org-state-actions">
+            <Button onClick={closeState}>Отмена</Button>
+            <Button
+              variant="danger"
+              disabled={!removingMembers.length || removing.includes(creatorId)}
+              onClick={removeMembers}
+            >
+              Удалить участников ({removingMembers.length})
+            </Button>
+          </div>
+        </section>
+      </div>
+    );
   return (
-    <div className="page organization-page">
+    <div className="page organization-page" ref={pageRef}>
       <PageHeader
         title={`${work.title} · команда`}
         description={`${work.number} · ${typeLabels[work.type]} · ${numberWithWord(members.length, 'участник', 'участника', 'участников')}`}
@@ -1262,34 +1402,26 @@ export function TeamDetailPage() {
             />
             <span>Разрешить обновления</span>
           </label>
-          <label className="org-check-label">
-            <input
-              type="checkbox"
-              checked={work.joinAllowed}
-              onChange={(event) =>
+          <Button
+            data-team-join
+            onClick={() => {
+              const allowed = !work.joinAllowed;
+              if (
                 update(
-                  { joinAllowed: event.target.checked },
-                  event.target.checked
-                    ? 'Присоединение к команде открыто.'
-                    : 'Присоединение к команде закрыто.',
-                )
+                  { joinAllowed: allowed },
+                  allowed ? 'Присоединение к команде открыто.' : 'Присоединение к команде закрыто.',
+                ) &&
+                !allowed
+              ) {
+                returnSelectorRef.current = '[data-team-join]';
+                showState('join-closed');
               }
-            />
-            <span>Разрешить присоединение</span>
-          </label>
+            }}
+          >
+            {work.joinAllowed ? 'Закрыть присоединение' : 'Открыть присоединение'}
+          </Button>
         </div>
       </section>
-      {!work.joinAllowed && (
-        <Notice title="Присоединение закрыто">
-          Новые участники не могут присоединиться в этом локальном сценарии.{' '}
-          <Button
-            variant="primary"
-            onClick={() => update({ joinAllowed: true }, 'Присоединение к команде открыто.')}
-          >
-            Открыть присоединение
-          </Button>
-        </Notice>
-      )}
       {(!assignment ||
         assignment.status !== 'active' ||
         !assignment.joinAllowed ||
@@ -1368,8 +1500,11 @@ export function TeamDetailPage() {
                     <Button
                       variant="ghost"
                       aria-label={`Удалить из команды: ${member.name}`}
+                      data-team-remove={member.id}
                       icon={<Trash2 size={15} />}
-                      onClick={() => setRemoving([member.id])}
+                      onClick={() =>
+                        requestRemoval([member.id], `[data-team-remove="${CSS.escape(member.id)}"]`)
+                      }
                     />
                   )}
                 </div>
@@ -1394,7 +1529,8 @@ export function TeamDetailPage() {
             variant="danger"
             disabled={!removable.length}
             icon={<Trash2 size={15} />}
-            onClick={() => setRemoving(removable)}
+            data-team-remove="selected"
+            onClick={() => requestRemoval(removable, '[data-team-remove="selected"]')}
           >
             Удалить участников ({removable.length})
           </Button>
@@ -1406,31 +1542,13 @@ export function TeamDetailPage() {
       <p className="org-caption">
         Создатель остаётся участником команды. Удаление из команды не меняет профиль и другие работы ученика.
       </p>
-      {removing && (
-        <Confirm
-          title="Удалить участников из команды?"
-          description="Выбранные участники потеряют возможность обновлять эту работу в демоверсии. Они останутся в разделе «Ученики» и в своих остальных работах."
-          confirm={`Удалить участников (${removing.length})`}
-          danger
-          onConfirm={removeMembers}
-          onClose={() => setRemoving(null)}
-        >
-          <ul className="org-confirm-list">
-            {members
-              .filter((member) => removing.includes(member.id))
-              .map((member) => (
-                <li key={member.id}>{member.name}</li>
-              ))}
-          </ul>
-        </Confirm>
-      )}
       {action && <AccessDialog action={action} onClose={() => setAction(null)} onRegenerated={setCodes} />}
       {codes && <CredentialsDialog studentIds={codes} onClose={() => setCodes(null)} />}
     </div>
   );
 }
 
-function CommentDialog({
+function ParticipantCommentForm({
   row,
   details = false,
   onClose,
@@ -1440,99 +1558,128 @@ function CommentDialog({
   onClose: () => void;
 }) {
   const { state, mutate, notify } = useStore();
-  const [comment, setComment] = useState(row.work.comment);
+  const [comment, setComment] = useState(row.comment);
   const work = state.works.find((item) => item.id === row.work.id && !item.deletedAt);
   function submit(event: FormEvent) {
     event.preventDefault();
     if (
       mutate((draft) => {
         const target = draft.works.find((item) => item.id === row.work.id && !item.deletedAt);
-        if (!target) throw new Error('Работа больше не доступна.');
-        target.comment = comment.trim();
-        logEvent(draft, 'Комментарий к работе изменён', target.title, 'info', target.id);
+        if (!target || !target.authors.includes(row.authorId))
+          throw new Error('Участник больше не связан с этой работой.');
+        const value = comment.trim();
+        if (value) target.participantComments[row.authorId] = value;
+        else delete target.participantComments[row.authorId];
+        logEvent(
+          draft,
+          'Комментарий об участнике изменён',
+          `${row.authorName} · ${target.title}`,
+          'info',
+          target.id,
+        );
       })
     ) {
-      notify('Комментарий сохранён для всех участников этой работы.');
+      notify(`Комментарий для ${row.authorName} сохранён.`);
       onClose();
     }
   }
   return (
-    <Modal title={details ? 'Сведения об участнике' : 'Комментарий к работе'} onClose={onClose}>
-      <form onSubmit={submit} className="org-form">
-        {details ? (
-          <dl className="org-facts org-facts-grid">
-            <div>
-              <dt>Ученик</dt>
-              <dd>
-                <Link className="text-link" to={`/students/${row.authorId}`} onClick={onClose}>
-                  {row.authorName}
-                </Link>
-              </dd>
-            </div>
-            <div>
-              <dt>Группа</dt>
-              <dd>{row.groupName}</dd>
-            </div>
-            <div>
-              <dt>Работа</dt>
-              <dd>
-                <Link className="text-link" to={`/work/${row.work.id}`} onClick={onClose}>
-                  {row.work.number} · {row.work.title}
-                </Link>
-              </dd>
-            </div>
-            <div>
-              <dt>Тип</dt>
-              <dd>{typeLabels[row.work.type]}</dd>
-            </div>
-            <div>
-              <dt>Последняя сдача</dt>
-              <dd>{formatDate(row.date)}</dd>
-            </div>
-            <div>
-              <dt>Версия</dt>
-              <dd>{row.version}</dd>
-            </div>
-            <div>
-              <dt>Решение</dt>
-              <dd>
-                <Status status={row.status} />
-              </dd>
-            </div>
-            <div>
-              <dt>Участники</dt>
-              <dd>
-                {row.work.authors
-                  .map(
-                    (authorId) =>
-                      state.students.find((student) => student.id === authorId)?.name || 'Участник',
-                  )
-                  .join(', ')}
-              </dd>
-            </div>
-          </dl>
-        ) : (
-          <p>
-            <strong>{row.work.title}</strong>
-            <br />
-            <span className="muted">
-              {row.work.number} · {row.groupName}
-            </span>
-          </p>
-        )}
-        <Field
-          label="Комментарий владельца"
-          hint="Комментарий относится к работе и одинаков для всех её участников."
-        >
-          <textarea
-            autoFocus={!details}
-            rows={5}
-            maxLength={8000}
-            value={comment}
-            onChange={(event) => setComment(event.target.value)}
-            placeholder="Добавьте замечание или отметку о работе"
-          />
-        </Field>
+    <form onSubmit={submit} className="org-form">
+      {details ? (
+        <dl className="org-facts org-facts-grid">
+          <div>
+            <dt>Задание</dt>
+            <dd>{row.assignmentName}</dd>
+          </div>
+          <div>
+            <dt>Работа</dt>
+            <dd>
+              <Link className="text-link" to={`/work/${row.work.id}`}>
+                {row.work.number} · {row.work.title}
+              </Link>
+            </dd>
+          </div>
+          <div>
+            <dt>Тип</dt>
+            <dd>{typeLabels[row.work.type]}</dd>
+          </div>
+          <div>
+            <dt>Команда</dt>
+            <dd>
+              {row.work.team
+                ? row.work.authors
+                    .map(
+                      (authorId) =>
+                        state.students.find((student) => student.id === authorId)?.name || 'Участник',
+                    )
+                    .join(', ')
+                : 'Индивидуальная работа'}
+            </dd>
+          </div>
+          <div>
+            <dt>Первая сдача</dt>
+            <dd>
+              <time dateTime={row.work.createdAt}>
+                {statisticDateTime.format(new Date(row.work.createdAt))}
+              </time>
+            </dd>
+          </div>
+          <div>
+            <dt>Последнее обновление</dt>
+            <dd>
+              <time dateTime={row.work.updatedAt}>
+                {statisticDateTime.format(new Date(row.work.updatedAt))}
+              </time>
+            </dd>
+          </div>
+          <div>
+            <dt>Версия</dt>
+            <dd>
+              {row.version} · всего {row.work.versions.length}
+              <br />
+              Основная:{' '}
+              {row.work.versions.find((version) => version.id === row.work.activeVersion)?.number || '—'}
+            </dd>
+          </div>
+          <div>
+            <dt>Решение</dt>
+            <dd>
+              <Status status={row.status} />
+            </dd>
+          </div>
+        </dl>
+      ) : (
+        <p>
+          <strong>
+            {row.authorName} · {row.work.title}
+          </strong>
+          <br />
+          <span className="muted">
+            {row.work.number} · {row.groupName}
+          </span>
+        </p>
+      )}
+      <Field
+        label="Комментарий владельца"
+        hint={!details ? `Личная заметка об участнике ${row.authorName}. Ученикам она не видна.` : undefined}
+      >
+        <textarea
+          autoFocus={!details}
+          rows={details ? 1 : 5}
+          className={details ? 'org-note-compact' : undefined}
+          maxLength={8000}
+          value={comment}
+          onChange={(event) => setComment(event.target.value)}
+          placeholder="Добавьте замечание или отметку для этого участника"
+        />
+      </Field>
+      {details ? (
+        <div className="org-state-actions">
+          <Button type="submit" variant="primary" disabled={!work}>
+            Сохранить комментарий
+          </Button>
+        </div>
+      ) : (
         <div className="modal-actions org-comment-actions">
           <Button type="button" onClick={onClose}>
             Отмена
@@ -1544,60 +1691,143 @@ function CommentDialog({
             Сохранить комментарий
           </Button>
         </div>
-      </form>
+      )}
+    </form>
+  );
+}
+
+function CommentDialog({ row, onClose }: { row: StatisticRow; onClose: () => void }) {
+  return (
+    <Modal title="Комментарий к работе" onClose={onClose}>
+      <ParticipantCommentForm row={row} onClose={onClose} />
     </Modal>
+  );
+}
+
+function StatisticSortHeader({
+  label,
+  sortKey,
+  sort,
+  onSort,
+  className,
+}: {
+  label: string;
+  sortKey: StatisticSortKey;
+  sort: StatisticSort;
+  onSort: (key: StatisticSortKey) => void;
+  className?: string;
+}) {
+  const active = sort.key === sortKey;
+  const Icon = active ? (sort.direction === 'asc' ? ArrowUp : ArrowDown) : ArrowUpDown;
+  return (
+    <th
+      scope="col"
+      className={className}
+      aria-sort={active ? (sort.direction === 'asc' ? 'ascending' : 'descending') : undefined}
+    >
+      <button
+        className="org-sort-button"
+        onClick={() => onSort(sortKey)}
+        aria-label={`Сортировать: ${label}`}
+      >
+        <span>{label}</span>
+        <Icon size={13} aria-hidden="true" />
+      </button>
+    </th>
   );
 }
 
 function StatisticsPage() {
   const { state, notify } = useStore();
+  const [params, setParams] = useSearchParams();
   const [query, setQuery] = useState('');
   const [groupId, setGroupId] = useState('');
+  const [assignmentId, setAssignmentId] = useState('');
   const [type, setType] = useState('');
   const [status, setStatus] = useState('');
-  const [sort, setSort] = useState('new');
-  const [commentRow, setCommentRow] = useState<{ row: StatisticRow; details: boolean } | null>(null);
+  const [sort, setSort] = useState<StatisticSort>({ key: 'date', direction: 'desc' });
+  const [commentRow, setCommentRow] = useState<StatisticRow | null>(null);
   const allRows = getStatisticsRows(state);
+  const detailsKey =
+    params.has('work') || params.has('participant')
+      ? `${params.get('work') || ''}:${params.get('participant') || ''}`
+      : '';
+  const detailsRow = allRows.find((row) => row.key === detailsKey);
+  const { pageRef, returnSelectorRef } = useOwnerStateFocus(detailsKey);
   const rows = allRows
     .filter(
       (row) =>
         (!groupId || row.groupId === groupId) &&
+        (!assignmentId || row.work.assignmentId === assignmentId) &&
         (!type || row.work.type === type) &&
         (!status || row.status === status) &&
         normalized(
-          `${row.authorName} ${row.groupName} ${row.work.title} ${row.work.number} ${row.work.comment}`,
+          `${row.authorName} ${row.groupName} ${row.work.title} ${row.work.number} ${row.assignmentName} ${row.comment} ${row.work.comment}`,
         ).includes(normalized(query)),
     )
-    .sort((a, b) =>
-      sort === 'student'
-        ? compareText(a.authorName, b.authorName) || compareText(a.work.title, b.work.title)
-        : sort === 'work'
-          ? compareText(a.work.title, b.work.title) || compareText(a.authorName, b.authorName)
-          : (sort === 'old' ? a.date.localeCompare(b.date) : b.date.localeCompare(a.date)) ||
-            compareText(a.authorName, b.authorName),
-    );
+    .sort((a, b) => {
+      const byColumn =
+        sort.key === 'student'
+          ? compareText(a.authorName, b.authorName)
+          : sort.key === 'work'
+            ? compareText(a.work.title, b.work.title)
+            : sort.key === 'status'
+              ? compareText(statusLabels[a.status], statusLabels[b.status])
+              : sort.key === 'comment'
+                ? compareText(a.comment, b.comment)
+                : a.date.localeCompare(b.date);
+      return (
+        byColumn * (sort.direction === 'asc' ? 1 : -1) ||
+        compareText(a.authorName, b.authorName) ||
+        compareText(a.work.title, b.work.title) ||
+        compareText(a.key, b.key)
+      );
+    });
   const uniqueWorks = [...new Map(rows.map((row) => [row.work.id, row])).values()];
+  function openDetails(row: StatisticRow) {
+    returnSelectorRef.current = `[data-stat-key="${CSS.escape(row.key)}"] .org-detail-button`;
+    const next = new URLSearchParams(params);
+    next.set('work', row.work.id);
+    next.set('participant', row.authorId);
+    setParams(next);
+  }
+  function closeDetails() {
+    const next = new URLSearchParams(params);
+    next.delete('work');
+    next.delete('participant');
+    setParams(next, { replace: true });
+  }
+  function sortBy(key: StatisticSortKey) {
+    setSort((current) => ({
+      key,
+      direction: current.key === key && current.direction === 'asc' ? 'desc' : 'asc',
+    }));
+  }
   function exportCsv() {
     const header = [
       'Ученик',
       'Группа',
+      'Задание',
       'Работа',
       'Номер',
       'Тип',
       'Дата сдачи',
       'Версия',
       'Решение',
-      'Комментарий',
+      'Комментарий об участнике',
+      'Общий комментарий к работе',
     ];
     const values = rows.map((row) => [
       row.authorName,
       row.groupName,
+      row.assignmentName,
       row.work.title,
       row.work.number,
       typeLabels[row.work.type],
       row.date,
       row.version,
       statusLabels[row.status],
+      row.comment,
       row.work.comment,
     ]);
     downloadText(
@@ -1607,8 +1837,32 @@ function StatisticsPage() {
     );
     notify(`Выгружено строк: ${rows.length}. Фильтры учтены.`);
   }
+  if (detailsKey)
+    return (
+      <div className="page organization-page org-state-page" ref={pageRef}>
+        <PageHeader
+          title="Сведения об участнике"
+          description={
+            detailsRow
+              ? `${detailsRow.authorName} · ${detailsRow.groupName} · ${detailsRow.work.number}`
+              : undefined
+          }
+        />
+        {detailsRow ? (
+          <section className="panel org-participant-panel" aria-label="Сведения и комментарий участника">
+            <ParticipantCommentForm key={detailsRow.key} row={detailsRow} details onClose={closeDetails} />
+          </section>
+        ) : (
+          <EmptyState
+            title="Запись участника недоступна"
+            description="Работа могла быть удалена или состав команды изменился. Остальные записи сохранены."
+            action={<Button onClick={closeDetails}>К статистике</Button>}
+          />
+        )}
+      </div>
+    );
   return (
-    <div className="page organization-page">
+    <div className="page organization-page" ref={pageRef}>
       <PageHeader
         title="Статистика"
         description="Каждый участник команды отображается отдельно."
@@ -1644,6 +1898,18 @@ function StatisticsPage() {
           placeholder="Имя, группа, работа, комментарий…"
         />
         <GroupFilter value={groupId} onChange={setGroupId} />
+        <select
+          aria-label="Фильтр по заданию"
+          value={assignmentId}
+          onChange={(event) => setAssignmentId(event.target.value)}
+        >
+          <option value="">Все задания</option>
+          {state.assignments.map((assignment) => (
+            <option key={assignment.id} value={assignment.id}>
+              {assignment.title}
+            </option>
+          ))}
+        </select>
         <TypeFilter value={type} onChange={setType} />
         <select
           aria-label="Фильтр по решению"
@@ -1659,21 +1925,30 @@ function StatisticsPage() {
         </select>
         <select
           aria-label="Сортировка статистики"
-          value={sort}
-          onChange={(event) => setSort(event.target.value)}
+          value={
+            statisticSortOptions.find(
+              (option) => option.key === sort.key && option.direction === sort.direction,
+            )?.value
+          }
+          onChange={(event) => {
+            const option = statisticSortOptions.find((item) => item.value === event.target.value);
+            if (option) setSort({ key: option.key, direction: option.direction });
+          }}
         >
-          <option value="new">Сначала новые</option>
-          <option value="old">Сначала старые</option>
-          <option value="student">По ученику</option>
-          <option value="work">По работе</option>
+          {statisticSortOptions.map((option) => (
+            <option key={option.value} value={option.value}>
+              {option.label}
+            </option>
+          ))}
         </select>
         <ResetFilters
           onClick={() => {
             setQuery('');
             setGroupId('');
+            setAssignmentId('');
             setType('');
             setStatus('');
-            setSort('new');
+            setSort({ key: 'date', direction: 'desc' });
           }}
         />
       </div>
@@ -1682,57 +1957,82 @@ function StatisticsPage() {
           <Table label="Статистика по участникам">
             <thead>
               <tr>
-                <th scope="col">Ученик / группа</th>
-                <th scope="col">Работа</th>
-                <th scope="col" className="org-secondary-column">
-                  Сдача / версия
-                </th>
-                <th scope="col">Решение</th>
-                <th scope="col" className="org-secondary-column">
-                  Комментарий
-                </th>
-                <th scope="col">
+                <StatisticSortHeader label="Ученик / группа" sortKey="student" sort={sort} onSort={sortBy} />
+                <StatisticSortHeader label="Работа" sortKey="work" sort={sort} onSort={sortBy} />
+                <StatisticSortHeader
+                  label="Сдача / версия"
+                  sortKey="date"
+                  sort={sort}
+                  onSort={sortBy}
+                  className="org-statistics-date"
+                />
+                <StatisticSortHeader label="Решение" sortKey="status" sort={sort} onSort={sortBy} />
+                <StatisticSortHeader
+                  label="Комментарий"
+                  sortKey="comment"
+                  sort={sort}
+                  onSort={sortBy}
+                  className="org-statistics-comment"
+                />
+                <th scope="col" className="org-statistics-actions">
                   <span className="visually-hidden">Действия</span>
                 </th>
               </tr>
             </thead>
             <tbody>
               {rows.map((row) => (
-                <tr key={row.key}>
+                <tr
+                  key={row.key}
+                  data-stat-key={row.key}
+                  className="org-statistics-row"
+                  onClick={(event) => {
+                    if ((event.target as HTMLElement).closest('a, button, input, select, textarea')) return;
+                    openDetails(row);
+                  }}
+                >
                   <td>
-                    <Link className="org-name" to={`/students/${row.authorId}`}>
+                    <button
+                      className="org-name org-detail-button"
+                      onClick={() => openDetails(row)}
+                      aria-label={`Сведения об участнике: ${row.authorName}, ${row.work.title}`}
+                    >
                       {row.authorName}
-                    </Link>
+                    </button>
                     <span className="org-subline">{row.groupName}</span>
                   </td>
                   <td>
-                    <Link className="org-name" to={`/work/${row.work.id}`}>
+                    <Link className="org-name" to={`/work/${row.work.id}`} title={row.work.title}>
                       {row.work.title}
                     </Link>
                     <span className="org-subline">
                       {row.work.number} · {typeLabels[row.work.type]}
                     </span>
                   </td>
-                  <td className="org-secondary-column org-nowrap">
-                    {formatDate(row.date)}
+                  <td className="org-statistics-date">
+                    <time dateTime={row.date} className="org-date-full">
+                      {formatDate(row.date)}
+                    </time>
+                    <time dateTime={row.date} className="org-date-compact">
+                      {statisticShortDate.format(new Date(row.date))}
+                    </time>
                     <span className="org-subline">Версия {row.version}</span>
                   </td>
                   <td>
                     <Status status={row.status} />
                   </td>
-                  <td className="org-secondary-column">
+                  <td className="org-statistics-comment">
                     <button
                       className="org-comment-button"
-                      title={row.work.comment || 'Добавить комментарий'}
-                      onClick={() => setCommentRow({ row, details: false })}
+                      title={row.comment || 'Добавить комментарий'}
+                      onClick={() => setCommentRow(row)}
                     >
-                      {row.work.comment || 'Добавить комментарий'}
+                      {row.comment || 'Добавить комментарий'}
                     </button>
                   </td>
-                  <td>
+                  <td className="org-statistics-actions">
                     <Button
                       variant="ghost"
-                      onClick={() => setCommentRow({ row, details: true })}
+                      onClick={() => openDetails(row)}
                       aria-label={`Подробнее: ${row.authorName}, ${row.work.title}`}
                     >
                       Подробнее
@@ -1755,16 +2055,11 @@ function StatisticsPage() {
         выбранные фильтры.
       </p>
       <Notice title="Подробности и комментарии">
-        Откройте «Подробнее», чтобы посмотреть все поля, состав команды и изменить общий комментарий
-        владельца.
+        Нажмите на строку или имя участника, чтобы посмотреть все поля, состав команды и изменить личную
+        заметку владельца.
       </Notice>
       {commentRow && (
-        <CommentDialog
-          key={commentRow.row.key}
-          row={commentRow.row}
-          details={commentRow.details}
-          onClose={() => setCommentRow(null)}
-        />
+        <CommentDialog key={commentRow.key} row={commentRow} onClose={() => setCommentRow(null)} />
       )}
     </div>
   );

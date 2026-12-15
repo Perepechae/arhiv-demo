@@ -355,6 +355,79 @@ a.org-name:hover {
 .org-statistics-table td {
   vertical-align: top;
 }
+.org-statistics-table th {
+  padding-top: 0;
+  padding-bottom: 0;
+}
+.org-sort-button {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  width: 100%;
+  min-height: 44px;
+  padding: 8px 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  letter-spacing: inherit;
+  text-transform: inherit;
+  text-align: left;
+  white-space: normal;
+  cursor: pointer;
+}
+.org-sort-button svg {
+  flex-shrink: 0;
+}
+.org-sort-button span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.org-sort-button:hover,
+.org-detail-button:hover {
+  color: var(--green);
+}
+.org-statistics-row {
+  cursor: pointer;
+}
+.org-detail-button {
+  border: 0;
+  background: none;
+  padding: 0;
+  min-height: 24px;
+  text-align: left;
+  font-family: inherit;
+  cursor: pointer;
+}
+.org-detail-button:hover {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.org-date-compact {
+  display: none;
+}
+.org-state-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin-top: 24px;
+}
+.org-form > .org-state-actions {
+  margin-top: 0;
+}
+.org-form .org-note-compact {
+  min-height: 44px;
+}
+.org-removal-panel {
+  max-width: 760px;
+}
+.org-removal-panel h2 {
+  font-size: 18px;
+  font-weight: 600;
+  line-height: 1.5;
+  margin: 0 0 20px;
+}
 .org-statistics-table .org-name {
   max-width: 240px;
 }
@@ -439,15 +512,57 @@ a.org-name:hover {
   .organization-page .org-secondary-column {
     display: none;
   }
-  .org-statistics-table .table-scroll table {
-    min-width: 570px;
-  }
   .org-team-settings {
     grid-template-columns: minmax(0, 1fr);
     gap: 28px;
   }
   .org-profile {
     grid-template-columns: minmax(0, 1fr) minmax(220px, 0.8fr);
+  }
+}
+
+@media (max-width: 1024px) {
+  .org-stats {
+    display: none;
+  }
+  .org-statistics-table .table-scroll table {
+    min-width: 0;
+    table-layout: fixed;
+  }
+  .org-statistics-table .org-statistics-comment,
+  .org-statistics-table .org-statistics-actions {
+    display: none;
+  }
+  .org-statistics-table th:nth-child(1) {
+    width: 25%;
+  }
+  .org-statistics-table th:nth-child(2) {
+    width: 33%;
+  }
+  .org-statistics-table th:nth-child(3),
+  .org-statistics-table th:nth-child(4) {
+    width: 21%;
+  }
+  .org-statistics-table .org-date-full {
+    display: none;
+  }
+  .org-statistics-table .org-date-compact {
+    display: inline;
+  }
+  .org-statistics-table .org-name {
+    max-width: none;
+  }
+  .org-statistics-table .org-subline {
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+  .org-statistics-table .status {
+    white-space: normal;
+    overflow-wrap: anywhere;
+    align-items: flex-start;
+  }
+  .org-statistics-table .status-dot {
+    display: none;
   }
 }
 
@@ -506,5 +621,41 @@ a.org-name:hover {
   }
   .org-comment-actions .button {
     flex: 1 1 140px;
+  }
+  .org-statistics-table th,
+  .org-statistics-table td {
+    padding-left: 6px;
+    padding-right: 6px;
+  }
+  .org-statistics-table th {
+    font-size: 10px;
+    letter-spacing: 0;
+  }
+  .org-statistics-table th:nth-child(1) {
+    width: 22%;
+  }
+  .org-statistics-table th:nth-child(2) {
+    width: 32%;
+  }
+  .org-statistics-table th:nth-child(3) {
+    width: 20%;
+  }
+  .org-statistics-table th:nth-child(4) {
+    width: 26%;
+  }
+  .org-statistics-table .org-sort-button {
+    gap: 3px;
+    align-items: flex-start;
+    padding-top: 12px;
+  }
+  .org-statistics-table .org-sort-button svg {
+    display: none;
+  }
+  .org-statistics-table .org-name {
+    font-size: 12px;
+  }
+  .org-statistics-table .org-subline,
+  .org-statistics-table .org-statistics-date {
+    font-size: 10px;
   }
 }

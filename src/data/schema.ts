@@ -22,7 +22,17 @@ export const workTypes = [
   'link',
   'other',
 ] as const;
-export const statuses = ['ready', 'pending', 'checking', 'blocked', 'rejected', 'draft'] as const;
+export const statuses = [
+  'ready',
+  'pending',
+  'checking',
+  'blocked',
+  'rejected',
+  'draft',
+  'uploading',
+  'queued',
+  'error',
+] as const;
 export const coverTypes = ['history', 'article', 'quiz', 'slides', 'design', 'algebra', 'generic'] as const;
 export const fileSchema = z.object({
   name: z.string().max(240),
@@ -52,6 +62,7 @@ export const workSchema = z.object({
   description: text,
   content: z.string().max(100000),
   comment: text,
+  participantComments: z.record(id, text).default({}),
   status: z.enum(statuses),
   createdAt: date,
   updatedAt: date,
@@ -90,6 +101,7 @@ export const assignmentSchema = z.object({
 export const stateSchema = z.object({
   schemaVersion: z.literal(1),
   revision: z.number().int().nonnegative(),
+  navigation: z.object({ expandedCatalogIds: z.array(id).max(100) }).default({ expandedCatalogIds: [] }),
   works: z.array(workSchema).max(600),
   catalogs: z
     .array(z.object({ id, name: z.string().min(1).max(80), parentId: z.string().max(100) }))
@@ -127,6 +139,8 @@ export const stateSchema = z.object({
       z.object({
         id,
         workId: id,
+        versionId: id.optional(),
+        versionNumber: z.number().int().positive().optional(),
         startedAt: z.number(),
         lastActivityAt: z.number(),
         endedAt: z.number().nullable(),
@@ -144,6 +158,9 @@ export const stateSchema = z.object({
     notifyNew: z.boolean(),
     notifySecurity: z.boolean(),
     notifySystem: z.boolean(),
+    notifyResources: z.boolean().default(true),
+    notifyRecovery: z.boolean().default(true),
+    gigaChat: z.boolean().default(false),
     lowStorage: z.boolean(),
     extraSession: z.boolean(),
   }),
@@ -176,4 +193,7 @@ export const statusLabels: Record<WorkStatus, string> = {
   blocked: 'Заблокировано',
   rejected: 'Отклонено',
   draft: 'Черновик',
+  uploading: 'Загружается',
+  queued: 'В очереди',
+  error: 'Ошибка',
 };

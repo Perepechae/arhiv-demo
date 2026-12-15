@@ -1,9 +1,10 @@
 import { Component, Suspense, lazy, type ReactNode } from 'react';
 import { Link, Navigate, Route, Routes, useLocation } from 'react-router-dom';
 import { Shell } from './components/Shell';
-import { EmptyState } from './components/ui';
+import { DemoToast, EmptyState } from './components/ui';
 import { LibraryPage, CatalogsPage } from './features/Library';
 import { WorkPage, VersionsPage, AccessPage, PublicViewPage } from './features/Work';
+import { PublishingController } from './features/PublishingController';
 const AddWorkPage = lazy(() =>
   import('./features/AddWork').then((module) => ({ default: module.AddWorkPage })),
 );
@@ -39,14 +40,23 @@ const TeamDetailPage = lazy(() =>
 );
 const SystemPage = lazy(() => import('./features/System').then((module) => ({ default: module.SystemPage })));
 const LoginPage = lazy(() => import('./features/System').then((module) => ({ default: module.LoginPage })));
+const StorageErrorPage = lazy(() =>
+  import('./features/System').then((module) => ({ default: module.StorageErrorPage })),
+);
 const RuntimePage = lazy(() =>
   import('./features/Runtime').then((module) => ({ default: module.RuntimePage })),
 );
+const RemoteScreenPage = lazy(() =>
+  import('./features/Runtime').then((module) => ({ default: module.RemoteScreenPage })),
+);
 
-class RouteErrorBoundary extends Component<{ children: ReactNode }, { error: boolean }> {
+class RouteErrorBoundary extends Component<{ children: ReactNode; routeKey: string }, { error: boolean }> {
   state = { error: false };
   static getDerivedStateFromError() {
     return { error: true };
+  }
+  componentDidUpdate(previous: { children: ReactNode; routeKey: string }) {
+    if (this.state.error && previous.routeKey !== this.props.routeKey) this.setState({ error: false });
   }
   render() {
     return this.state.error ? (
@@ -69,7 +79,8 @@ class RouteErrorBoundary extends Component<{ children: ReactNode }, { error: boo
 export function App() {
   const location = useLocation();
   return (
-    <RouteErrorBoundary key={location.pathname}>
+    <RouteErrorBoundary routeKey={location.pathname + location.search}>
+      <PublishingController />
       <Suspense
         fallback={
           <div className="route-loading" role="status">
@@ -112,8 +123,10 @@ export function App() {
             <Route path="/security/report/:id" element={<SecurityReportPage />} />
             <Route path="/runtime" element={<RuntimePage section="active" />} />
             <Route path="/runtime/history" element={<RuntimePage section="history" />} />
+            <Route path="/runtime/remote" element={<RemoteScreenPage />} />
             <Route path="/runtime/start/:id" element={<RuntimePage section="start" />} />
             <Route path="/runtime/session/:id" element={<RuntimePage section="session" />} />
+            <Route path="/system/storage/full" element={<StorageErrorPage />} />
             {(
               [
                 'monitor',
@@ -145,6 +158,7 @@ export function App() {
           </Route>
         </Routes>
       </Suspense>
+      <DemoToast />
     </RouteErrorBoundary>
   );
 }

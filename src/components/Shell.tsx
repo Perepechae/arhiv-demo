@@ -7,7 +7,6 @@ import {
   ChevronDown,
   ChevronLeft,
   ChevronRight,
-  FolderPlus,
   Info,
   LogOut,
   Menu,
@@ -17,26 +16,16 @@ import {
   Settings,
   ShieldCheck,
   Users,
-  X,
 } from 'lucide-react';
 import { useStore } from '../data/store';
-import { Button, Confirm, Dropdown, Field, Modal, Notice } from './ui';
-import { id, logEvent } from '../data/operations';
+import { Button, Confirm, Dropdown, Modal, Notice } from './ui';
+import { CatalogDialog, CatalogTree } from './Catalogs';
 
 const sections = [
   {
     label: 'Библиотека',
     icon: BookOpen,
-    items: [
-      ['Все работы', '/library'],
-      ['Каталоги', '/catalogs'],
-      ['Сайты', '/library?type=site'],
-      ['Документы', '/library?type=document'],
-      ['Презентации', '/library?type=presentation'],
-      ['Игры и программы', '/library?type=application'],
-      ['Другие файлы', '/library?type=other'],
-      ['Избранное', '/library?favorite=1'],
-    ],
+    items: [['Все работы', '/library']],
   },
   {
     label: 'Приём работ',
@@ -145,96 +134,66 @@ export function DemoInfo({ onClose }: { onClose: () => void }) {
     </>
   );
 }
-export function CatalogDialog({ onClose, parentId = '' }: { onClose: () => void; parentId?: string }) {
-  const { state, mutate, notify } = useStore();
-  const [name, setName] = useState('');
-  const [parent, setParent] = useState(parentId);
-  const [error, setError] = useState('');
-  const navigate = useNavigate();
-  function submit(e: React.FormEvent) {
-    e.preventDefault();
-    if (!name.trim()) {
-      setError('Введите название каталога.');
-      return;
-    }
-    if (
-      state.catalogs.some((c) => c.name.toLowerCase() === name.trim().toLowerCase() && c.parentId === parent)
-    ) {
-      setError('В этом расположении уже есть каталог с таким названием.');
-      return;
-    }
-    const catalogId = id('catalog');
-    if (
-      mutate((s) => {
-        s.catalogs.push({ id: catalogId, name: name.trim(), parentId: parent });
-        logEvent(s, 'Создан каталог', name.trim());
-      })
-    ) {
-      notify('Каталог создан.');
-      onClose();
-      navigate(`/catalog/${catalogId}`);
-    }
-  }
-  return (
-    <Modal title="Создать каталог" onClose={onClose}>
-      <form onSubmit={submit}>
-        <p className="muted">Объедините работы по предмету, группе или проекту.</p>
-        <Field label="Название каталога" error={error}>
-          <input
-            autoFocus
-            value={name}
-            onChange={(e) => {
-              setName(e.target.value);
-              setError('');
-            }}
-            maxLength={80}
-            placeholder="Например, История"
-            required
-          />
-        </Field>
-        <Field label="Расположение">
-          <select value={parent} onChange={(e) => setParent(e.target.value)}>
-            <option value="">В корне библиотеки</option>
-            {state.catalogs.map((c) => (
-              <option key={c.id} value={c.id}>
-                {c.name}
-              </option>
-            ))}
-          </select>
-        </Field>
-        <div className="modal-actions">
-          <Button type="button" onClick={onClose}>
-            Отмена
-          </Button>
-          <Button type="submit" variant="primary">
-            Создать каталог
-          </Button>
-        </div>
-      </form>
-    </Modal>
-  );
-}
 export function Shell() {
-  const { state, storageWarning, toast, dismissToast } = useStore();
+  const { state, storageWarning } = useStore();
   const location = useLocation();
   const navigate = useNavigate();
   const [compact, setCompact] = useState(false);
   const [mobile, setMobile] = useState(false);
   const [createCatalog, setCreateCatalog] = useState(false);
   const [demo, setDemo] = useState(false);
-  const activeSection =
-    sections.find((s) =>
-      s.items.some(
-        ([, to]) =>
-          location.pathname === to.split('?')[0] &&
-          (!to.includes('?') || location.search === `?${to.split('?')[1]}`),
-      ),
-    )?.label ||
-    (location.pathname.startsWith('/work') ||
-    location.pathname.startsWith('/catalog') ||
-    location.pathname === '/add'
-      ? 'Библиотека'
-      : '');
+  const activeSection = /^\/(library|catalogs?|work|add|article)(\/|$)/.test(location.pathname)
+    ? 'Библиотека'
+    : /^\/(assignments|links|inbox)(\/|$)/.test(location.pathname)
+      ? 'Приём работ'
+      : /^\/(students|groups|teams|statistics|trash)(\/|$)/.test(location.pathname)
+        ? 'Организация'
+        : location.pathname.startsWith('/security')
+          ? 'Безопасность'
+          : location.pathname.startsWith('/runtime')
+            ? 'Демонстрации'
+            : location.pathname.startsWith('/system')
+              ? 'Система'
+              : '';
+  const pathParts = location.pathname.split('/');
+  const detailTitle =
+    pathParts[1] === 'catalog'
+      ? state.catalogs.find((catalog) => catalog.id === pathParts[2])?.name
+      : pathParts[1] === 'work'
+        ? pathParts[3] === 'versions'
+          ? 'История версий'
+          : pathParts[3] === 'access'
+            ? 'Доступ и обновления'
+            : state.works.find((work) => work.id === pathParts[2])?.title
+        : pathParts[1] === 'students'
+          ? state.students.find((student) => student.id === pathParts[2])?.name
+          : pathParts[1] === 'groups'
+            ? state.groups.find((group) => group.id === pathParts[2])?.name
+            : undefined;
+  const pageTitle =
+    sections.flatMap((section) => section.items).find(([, to]) => to === location.pathname)?.[0] ||
+    detailTitle ||
+    (
+      {
+        '/catalogs': 'Каталоги',
+        '/add': 'Добавить работу',
+        '/article/new': 'Новая статья',
+        '/system/sessions': 'Активные сессии',
+        '/system/2fa': 'Двухфакторная аутентификация',
+        '/system/telegram': 'Telegram',
+        '/system/storage/full': 'Недостаточно места',
+        '/runtime/remote': 'Удалённый экран приложения',
+      } as Record<string, string>
+    )[location.pathname] ||
+    (pathParts[1] === 'runtime'
+      ? 'Демонстрация'
+      : pathParts[1] === 'assignments' || pathParts[1] === 'links'
+        ? 'Параметры задания'
+        : pathParts[1] === 'security'
+          ? 'Отчёт проверки'
+          : pathParts[1] === 'teams'
+            ? 'Состав команды'
+            : 'Страница не найдена');
   const [expanded, setExpanded] = useState<Record<string, boolean>>({ Библиотека: true });
   useEffect(() => {
     setExpanded((x) => ({ ...x, [activeSection]: true }));
@@ -249,7 +208,8 @@ export function Shell() {
     }
   }, [location.pathname]);
   const unread = state.notifications.filter((n) => !n.read).length;
-  function sidebar(): ReactNode {
+  function sidebar(mobileMode = false): ReactNode {
+    const isCompact = compact && !mobileMode;
     return (
       <>
         <div className="brand">
@@ -267,13 +227,13 @@ export function Shell() {
                   <button
                     className={`section-toggle ${activeSection === section.label ? 'current-section' : ''}`}
                     aria-expanded={!!expanded[section.label]}
-                    title={compact ? section.label : undefined}
+                    title={isCompact ? section.label : undefined}
                     onClick={() => {
-                      if (compact) setCompact(false);
+                      if (isCompact) setCompact(false);
                       setExpanded((x) => ({ ...x, [section.label]: !x[section.label] }));
                     }}
                   >
-                    {compact ? (
+                    {isCompact ? (
                       <Icon size={20} />
                     ) : (
                       <>
@@ -282,7 +242,7 @@ export function Shell() {
                       </>
                     )}
                   </button>
-                  {section.label === 'Библиотека' && !compact && (
+                  {section.label === 'Библиотека' && !isCompact && (
                     <button
                       className="catalog-plus"
                       aria-label="Создать каталог"
@@ -292,12 +252,12 @@ export function Shell() {
                     </button>
                   )}
                 </div>
-                {expanded[section.label] && !compact && (
+                {expanded[section.label] && !isCompact && (
                   <div className="nav-items">
                     {section.items.map(([label, to]) => {
                       const isActive =
                         location.pathname === to.split('?')[0] &&
-                        location.search === (to.includes('?') ? `?${to.split('?')[1]}` : '');
+                        (!to.includes('?') || location.search === `?${to.split('?')[1]}`);
                       return (
                         <NavLink
                           key={to}
@@ -320,46 +280,37 @@ export function Shell() {
                         </NavLink>
                       );
                     })}
-                    {section.label === 'Библиотека' &&
-                      state.catalogs.map((c) => (
-                        <Link
-                          className={`nav-link catalog-nav ${location.pathname === `/catalog/${c.id}` ? 'active' : ''}`}
-                          key={c.id}
-                          to={`/catalog/${c.id}`}
-                          title={c.name}
-                        >
-                          <span className="folder-marker">{c.parentId ? '·' : '▱'}</span>
-                          <span>{c.name}</span>
-                        </Link>
-                      ))}
+                    {section.label === 'Библиотека' && <CatalogTree onNavigate={() => setMobile(false)} />}
                   </div>
                 )}
               </div>
             );
           })}
         </nav>
-        <div className="sidebar-bottom">
-          <Button
-            variant="ghost"
-            onClick={() => setCompact(!compact)}
-            aria-label={compact ? 'Развернуть меню' : 'Свернуть меню'}
-            icon={compact ? <ChevronRight size={14} /> : <ChevronLeft size={14} />}
-          >
-            {!compact && 'Свернуть меню'}
-          </Button>
-          {!compact && (
-            <>
-              <Link className="system-indicator" to="/system/monitor">
-                <span className="status-dot" />
-                Система · демо
-              </Link>
-              <p>Хранилище · 12,4 из 40 ГБ</p>
-              <div className="storage-meter">
-                <span style={{ width: state.settings.lowStorage ? '92%' : '31%' }} />
-              </div>
-            </>
-          )}
-        </div>
+        {!mobileMode && (
+          <div className="sidebar-bottom">
+            <Button
+              variant="ghost"
+              onClick={() => setCompact(!compact)}
+              aria-label={isCompact ? 'Развернуть меню' : 'Свернуть меню'}
+              icon={isCompact ? <ChevronRight size={14} /> : <ChevronLeft size={14} />}
+            >
+              {!isCompact && 'Свернуть меню'}
+            </Button>
+            {!isCompact && (
+              <>
+                <Link className="system-indicator" to="/system/monitor">
+                  <span className="status-dot" />
+                  Система · демо
+                </Link>
+                <p>Хранилище · {state.settings.lowStorage ? '36,8' : '12,4'} из 40 ГБ</p>
+                <div className="storage-meter">
+                  <span style={{ width: state.settings.lowStorage ? '92%' : '31%' }} />
+                </div>
+              </>
+            )}
+          </div>
+        )}
       </>
     );
   }
@@ -384,11 +335,7 @@ export function Shell() {
           <div className="breadcrumbs">
             {activeSection || 'Библиотека'}
             <span>/</span>
-            <span>
-              {sections
-                .flatMap((s) => s.items)
-                .find(([, to]) => to === location.pathname + location.search)?.[0] || 'Работа'}
-            </span>
+            <span title={pageTitle}>{pageTitle}</span>
           </div>
           <div className="topbar-actions">
             <button className="demo-chip" onClick={() => setDemo(true)}>
@@ -449,49 +396,11 @@ export function Shell() {
       </div>
       {mobile && (
         <Modal title="Навигация" onClose={() => setMobile(false)}>
-          <div className="mobile-nav">
-            {sections.map((s) => (
-              <section key={s.label}>
-                <h3>{s.label}</h3>
-                {s.items.map(([label, to]) => (
-                  <Link key={to} onClick={() => setMobile(false)} to={to}>
-                    {label}
-                  </Link>
-                ))}
-              </section>
-            ))}
-            <Button
-              onClick={() => {
-                setMobile(false);
-                setCreateCatalog(true);
-              }}
-              icon={<FolderPlus size={16} />}
-            >
-              Создать каталог
-            </Button>
-          </div>
+          <div className="mobile-nav">{sidebar(true)}</div>
         </Modal>
       )}
       {createCatalog && <CatalogDialog onClose={() => setCreateCatalog(false)} />}{' '}
       {demo && <DemoInfo onClose={() => setDemo(false)} />}{' '}
-      {toast && (
-        <div className="toast" role="status">
-          <span>{toast.message}</span>
-          {toast.undo && (
-            <button
-              onClick={() => {
-                toast.undo?.();
-                dismissToast();
-              }}
-            >
-              Отменить
-            </button>
-          )}
-          <button aria-label="Скрыть уведомление" onClick={dismissToast}>
-            <X size={15} />
-          </button>
-        </div>
-      )}
     </div>
   );
 }

@@ -1,8 +1,7 @@
 import { useMemo, useState } from 'react';
-import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
+import { Link, useParams, useSearchParams } from 'react-router-dom';
 import {
   ArrowUpRight,
-  ChevronDown,
   Folder,
   FolderInput,
   Grid2X2,
@@ -16,8 +15,16 @@ import {
   X,
 } from 'lucide-react';
 import { useStore } from '../data/store';
-import { formatDate, logEvent, restoreWorks, trashWorks } from '../data/operations';
-import { type Work, type WorkType, typeLabels, workTypes } from '../data/schema';
+import { formatDate, restoreWorks, trashWorks } from '../data/operations';
+import {
+  type Work,
+  type WorkType,
+  type WorkStatus,
+  typeLabels,
+  statusLabels,
+  statuses,
+  workTypes,
+} from '../data/schema';
 import {
   Button,
   Confirm,
@@ -27,11 +34,105 @@ import {
   Modal,
   PageHeader,
   SearchField,
+  Status,
   Table,
 } from '../components/ui';
 import { Cover } from '../components/Cover';
-import { CatalogDialog } from '../components/Shell';
+import { CatalogBreadcrumbs, CatalogDialog, CatalogMenu } from '../components/Catalogs';
+import { catalogOptions, moveWorks } from '../data/catalogs';
 import { QrDialog } from './Work';
+
+type LibraryFilterValues = {
+  type: string;
+  group: string;
+  assignment: string;
+  status: string;
+  favorite: boolean;
+};
+function LibraryFilters({
+  initial,
+  onClose,
+  onApply,
+}: {
+  initial: LibraryFilterValues;
+  onClose: () => void;
+  onApply: (values: LibraryFilterValues) => void;
+}) {
+  const { state } = useStore();
+  const [values, setValues] = useState(initial);
+  const change = (key: keyof LibraryFilterValues, value: string | boolean) =>
+    setValues((current) => ({ ...current, [key]: value }));
+  return (
+    <Modal title="Фильтры библиотеки" className="filter-drawer" onClose={onClose}>
+      <form
+        onSubmit={(event) => {
+          event.preventDefault();
+          onApply(values);
+        }}
+      >
+        <Field label="Тип работы">
+          <select value={values.type} onChange={(event) => change('type', event.target.value)}>
+            <option value="">Все типы</option>
+            {workTypes.map((type) => (
+              <option key={type} value={type}>
+                {typeLabels[type]}
+              </option>
+            ))}
+          </select>
+        </Field>
+        <Field label="Группа">
+          <select value={values.group} onChange={(event) => change('group', event.target.value)}>
+            <option value="">Все группы</option>
+            {state.groups.map((group) => (
+              <option key={group.id} value={group.id}>
+                {group.name}
+              </option>
+            ))}
+          </select>
+        </Field>
+        <Field label="Задание">
+          <select value={values.assignment} onChange={(event) => change('assignment', event.target.value)}>
+            <option value="">Все задания</option>
+            {state.assignments.map((assignment) => (
+              <option key={assignment.id} value={assignment.id}>
+                {assignment.title}
+              </option>
+            ))}
+          </select>
+        </Field>
+        <Field label="Статус">
+          <select value={values.status} onChange={(event) => change('status', event.target.value)}>
+            <option value="">Все статусы</option>
+            {statuses.map((status) => (
+              <option key={status} value={status}>
+                {statusLabels[status]}
+              </option>
+            ))}
+          </select>
+        </Field>
+        <label className="checkbox-row">
+          <input
+            type="checkbox"
+            checked={values.favorite}
+            onChange={(event) => change('favorite', event.target.checked)}
+          />
+          Только избранное
+        </label>
+        <div className="modal-actions">
+          <Button
+            type="button"
+            onClick={() => setValues({ type: '', group: '', assignment: '', status: '', favorite: false })}
+          >
+            Сбросить
+          </Button>
+          <Button type="submit" variant="primary">
+            Показать работы
+          </Button>
+        </div>
+      </form>
+    </Modal>
+  );
+}
 
 export function MoveDialog({ ids, onClose }: { ids: string[]; onClose: () => void }) {
   const { state, mutate, notify } = useStore();
@@ -42,9 +143,9 @@ export function MoveDialog({ ids, onClose }: { ids: string[]; onClose: () => voi
       <Field label="Каталог">
         <select value={catalog} onChange={(e) => setCatalog(e.target.value)}>
           <option value="">Без каталога</option>
-          {state.catalogs.map((c) => (
+          {catalogOptions(state.catalogs).map(({ catalog: c, path }) => (
             <option value={c.id} key={c.id}>
-              {c.name}
+              {path}
             </option>
           ))}
         </select>
@@ -54,11 +155,27 @@ export function MoveDialog({ ids, onClose }: { ids: string[]; onClose: () => voi
         <Button
           variant="primary"
           onClick={() => {
-            mutate((s) => {
-              for (const w of s.works) if (ids.includes(w.id)) w.catalogId = catalog;
-              logEvent(s, 'Работы перемещены', `Количество: ${ids.length}`);
-            });
-            notify('Работы перемещены.');
+            let previous: ReturnType<typeof moveWorks> = [];
+            if (
+              !mutate((s) => {
+                previous = moveWorks(s, ids, catalog);
+              })
+            )
+              return;
+            notify(
+              'Работы перемещены.',
+              () =>
+                mutate((s) => {
+                  for (const saved of previous) {
+                    const work = s.works.find((item) => item.id === saved.id);
+                    if (work?.catalogId === catalog)
+                      work.catalogId = s.catalogs.some((item) => item.id === saved.catalogId)
+                        ? saved.catalogId
+                        : '';
+                  }
+                }),
+              10000,
+            );
             onClose();
           }}
         >
@@ -88,6 +205,11 @@ function WorkCard({
   const author = work.authors
     .map((id) => state.students.find((s) => s.id === id)?.name || 'Демо-ученик')
     .join(', ');
+  const canOpenSite =
+    work.type === 'site' &&
+    work.trustedDemo &&
+    work.status !== 'blocked' &&
+    work.versions.find((version) => version.id === work.activeVersion)?.status === 'ready';
   function favorite() {
     mutate((s) => {
       const w = s.works.find((w) => w.id === work.id);
@@ -112,6 +234,19 @@ function WorkCard({
       <Link to={`/work/${work.id}`} className="cover-link" tabIndex={-1} aria-hidden="true">
         <Cover work={work} />
       </Link>
+      <div className="tablet-card-summary">
+        <Link
+          className={`tablet-card-preview ${['article', 'presentation'].includes(work.type) ? 'cream' : ''}`}
+          to={`/work/${work.id}`}
+        >
+          {work.title}
+        </Link>
+        <p>
+          {work.number} · {state.groups.find((group) => group.id === work.groupId)?.name || 'Без группы'} · v
+          {work.versions.find((version) => version.id === work.activeVersion)?.number || 1}
+        </p>
+        {work.status !== 'ready' && <Status status={work.status} />}
+      </div>
       <div className="card-body">
         <p className="card-meta">
           {typeLabels[work.type]} · {formatDate(work.updatedAt)}
@@ -120,15 +255,15 @@ function WorkCard({
           {work.title}
         </Link>
         <p className="card-author">{author}</p>
+        {work.status !== 'ready' && <Status status={work.status} />}
       </div>
       <div className="card-footer">
         <div className="actions">
-          <Link
-            className="text-link"
-            to={work.type === 'site' && work.trustedDemo ? `/view/${work.id}` : `/work/${work.id}`}
-          >
+          <Link className="text-link" to={canOpenSite ? `/view/${work.id}` : `/work/${work.id}`}>
             {work.type === 'site'
-              ? 'Открыть сайт'
+              ? canOpenSite
+                ? 'Открыть сайт'
+                : 'Подробнее'
               : work.type === 'article'
                 ? 'Читать статью'
                 : work.type === 'presentation' || work.type === 'image'
@@ -136,7 +271,7 @@ function WorkCard({
                   : 'Открыть файл'}
             <ArrowUpRight size={12} />
           </Link>
-          {work.type === 'site' && work.trustedDemo && (
+          {canOpenSite && (
             <Button
               variant="ghost"
               onClick={onQr}
@@ -167,41 +302,30 @@ export function LibraryPage() {
   const { state, mutate, notify } = useStore();
   const { id: catalogId } = useParams();
   const [searchParams, setSearchParams] = useSearchParams();
-  const [query, setQuery] = useState('');
-  const [group, setGroup] = useState('');
-  const [assignment, setAssignment] = useState('');
-  const [sort, setSort] = useState('default');
-  const [view, setView] = useState<'grid' | 'list'>('grid');
+  const query = searchParams.get('q') || '';
+  const group = searchParams.get('group') || '';
+  const assignment = searchParams.get('assignment') || '';
+  const status = searchParams.get('status') || '';
+  const sort = searchParams.get('sort') || 'default';
+  const view = searchParams.get('view') === 'list' ? 'list' : 'grid';
   const [selected, setSelected] = useState<string[]>([]);
   const [filters, setFilters] = useState(false);
   const [qr, setQr] = useState<Work | null>(null);
   const [deleteIds, setDeleteIds] = useState<string[]>([]);
   const [moveIds, setMoveIds] = useState<string[]>([]);
-  const [newCatalog, setNewCatalog] = useState(false);
-  const [editCatalog, setEditCatalog] = useState(false);
-  const [catalogName, setCatalogName] = useState('');
-  const [removeCatalog, setRemoveCatalog] = useState(false);
   const type = searchParams.get('type') || '';
   const favorites = searchParams.get('favorite') === '1';
   const catalog = state.catalogs.find((c) => c.id === catalogId);
-  const navigate = useNavigate();
   const works = useMemo(
     () =>
       state.works
         .filter(
           (w) =>
             !w.deletedAt &&
-            ['ready', 'draft', 'rejected'].includes(w.status) &&
+            (!status || w.status === status) &&
             (!catalogId || w.catalogId === catalogId) &&
             (!favorites || w.favorite) &&
-            (!type ||
-              (type === 'document'
-                ? ['document', 'pdf', 'article'].includes(w.type)
-                : type === 'application'
-                  ? ['application', 'game'].includes(w.type)
-                  : type === 'other'
-                    ? ['archive', 'link', 'other', 'image'].includes(w.type)
-                    : w.type === type)) &&
+            (!type || w.type === type) &&
             (!group || w.groupId === group) &&
             (!assignment || w.assignmentId === assignment) &&
             (!query ||
@@ -218,7 +342,7 @@ export function LibraryPage() {
                 ? a.updatedAt.localeCompare(b.updatedAt)
                 : 0,
         ),
-    [state, catalogId, favorites, type, group, assignment, query, sort],
+    [state, catalogId, favorites, type, group, assignment, status, query, sort],
   );
   const visibleSelected = selected.filter((id) => works.some((w) => w.id === id));
   function toggle(id: string) {
@@ -231,11 +355,23 @@ export function LibraryPage() {
     setSelected([]);
     notify(`В корзину перемещено работ: ${ids.length}`, () => mutate((s) => restoreWorks(s, ids)), 10000);
   }
-  function setType(next: string) {
-    setSearchParams((p) => {
-      if (next) p.set('type', next);
-      else p.delete('type');
-      return p;
+  function setParam(name: string, value: string, replace = false) {
+    setSearchParams(
+      (previous) => {
+        const next = new URLSearchParams(previous);
+        if (value) next.set(name, value);
+        else next.delete(name);
+        return next;
+      },
+      { replace },
+    );
+    setSelected([]);
+  }
+  function clearFilters() {
+    setSearchParams((previous) => {
+      const next = new URLSearchParams(previous);
+      for (const name of ['type', 'group', 'assignment', 'status', 'favorite', 'q']) next.delete(name);
+      return next;
     });
     setSelected([]);
   }
@@ -251,60 +387,24 @@ export function LibraryPage() {
         }
       />
     );
-  const title =
-    catalog?.name ||
-    (favorites
-      ? 'Избранное'
-      : type
-        ? {
-            site: 'Сайты',
-            document: 'Документы',
-            presentation: 'Презентации',
-            application: 'Игры и программы',
-            other: 'Другие файлы',
-          }[type] || 'Все работы'
-        : 'Все работы');
+  const title = catalog?.name || 'Все работы';
+  const filterCount = [type, group, assignment, status, favorites].filter(Boolean).length;
   return (
-    <div className="page">
+    <div className="page library-page">
+      {catalog && <CatalogBreadcrumbs catalogId={catalog.id} />}
       <PageHeader
         title={title}
         description={catalog ? 'Учебные материалы этого каталога.' : 'Личная библиотека · только владелец.'}
-        back={catalog ? { to: '/catalogs', label: 'Каталоги' } : undefined}
-        actions={
-          catalog ? (
-            <Dropdown
-              label="Действия с каталогом"
-              trigger={
-                <>
-                  Управление каталогом
-                  <ChevronDown size={14} />
-                </>
-              }
-            >
-              <button
-                onClick={() => {
-                  setCatalogName(catalog.name);
-                  setEditCatalog(true);
-                }}
-              >
-                Переименовать
-              </button>
-              <button onClick={() => setNewCatalog(true)}>Создать вложенный каталог</button>
-              <button className="text-danger" onClick={() => setRemoveCatalog(true)}>
-                Удалить каталог
-              </button>
-            </Dropdown>
-          ) : undefined
-        }
+        actions={catalog ? <CatalogMenu catalog={catalog} heading /> : undefined}
       />
       <div className="toolbar">
         <SearchField
           value={query}
-          onChange={setQuery}
+          onChange={(value) => setParam('q', value, true)}
           label="Поиск работ"
           placeholder="Поиск по названию, ученику, группе…"
         />
-        <select aria-label="Группа работ" value={group} onChange={(e) => setGroup(e.target.value)}>
+        <select aria-label="Группа работ" value={group} onChange={(e) => setParam('group', e.target.value)}>
           <option value="">Все группы</option>
           {state.groups.map((g) => (
             <option key={g.id} value={g.id}>
@@ -314,9 +414,9 @@ export function LibraryPage() {
         </select>
         <Button onClick={() => setFilters(true)} icon={<SlidersHorizontal size={15} />}>
           Фильтры
-          {(type || assignment) && <span className="nav-count">{Number(!!type) + Number(!!assignment)}</span>}
+          {filterCount > 0 && <span className="nav-count">{filterCount}</span>}
         </Button>
-        <Link to="/add" className="button primary">
+        <Link to={catalog ? `/add?catalog=${catalog.id}` : '/add'} className="button primary">
           <Plus size={16} />
           Добавить
         </Link>
@@ -330,7 +430,7 @@ export function LibraryPage() {
           <select
             aria-label="Сортировка работ"
             value={sort}
-            onChange={(e) => setSort(e.target.value)}
+            onChange={(e) => setParam('sort', e.target.value)}
             style={{ width: 'auto', fontSize: 12, minHeight: 38, padding: '8px 26px 8px 10px' }}
           >
             <option value="default">По умолчанию</option>
@@ -343,7 +443,7 @@ export function LibraryPage() {
               aria-label="Плитка"
               aria-pressed={view === 'grid'}
               className={view === 'grid' ? 'active' : ''}
-              onClick={() => setView('grid')}
+              onClick={() => setParam('view', '')}
             >
               <Grid2X2 size={15} />
             </button>
@@ -351,7 +451,7 @@ export function LibraryPage() {
               aria-label="Список"
               aria-pressed={view === 'list'}
               className={view === 'list' ? 'active' : ''}
-              onClick={() => setView('list')}
+              onClick={() => setParam('view', 'list')}
             >
               <List size={16} />
             </button>
@@ -365,25 +465,35 @@ export function LibraryPage() {
           </Button>
         </div>
       </div>
-      {(type || assignment || query || group) && (
-        <div className="actions" style={{ marginBottom: 20 }}>
-          {type && (
-            <span className="filter-chip">
-              {typeLabels[type as WorkType] || title}
-              <button aria-label="Снять фильтр типа" onClick={() => setType('')}>
-                <X size={12} />
-              </button>
-            </span>
-          )}
-          <Button
-            variant="ghost"
-            onClick={() => {
-              setQuery('');
-              setGroup('');
-              setAssignment('');
-              setType('');
-            }}
-          >
+      {(filterCount > 0 || query) && (
+        <div className="filter-chips">
+          {[
+            { key: 'type', value: type, label: typeLabels[type as WorkType], name: 'типа' },
+            {
+              key: 'group',
+              value: group,
+              label: state.groups.find((item) => item.id === group)?.name,
+              name: 'группы',
+            },
+            {
+              key: 'assignment',
+              value: assignment,
+              label: state.assignments.find((item) => item.id === assignment)?.title,
+              name: 'задания',
+            },
+            { key: 'status', value: status, label: statusLabels[status as WorkStatus], name: 'статуса' },
+            { key: 'favorite', value: favorites ? '1' : '', label: 'Избранное', name: 'избранного' },
+          ]
+            .filter((item) => item.value)
+            .map((item) => (
+              <span className="filter-chip" key={item.key}>
+                {item.label || item.value}
+                <button aria-label={`Снять фильтр ${item.name}`} onClick={() => setParam(item.key, '')}>
+                  <X size={12} />
+                </button>
+              </span>
+            ))}
+          <Button variant="ghost" onClick={clearFilters}>
             Сбросить фильтры
           </Button>
         </div>
@@ -437,7 +547,7 @@ export function LibraryPage() {
       {!works.length ? (
         <EmptyState
           title={
-            query || group || type || assignment
+            query || group || type || assignment || status
               ? 'Ничего не найдено'
               : favorites
                 ? 'В избранном пока нет работ'
@@ -446,12 +556,12 @@ export function LibraryPage() {
                   : 'В библиотеке пока нет работ'
           }
           description={
-            query || group || type || assignment
+            query || group || type || assignment || status
               ? 'Измените запрос или сбросьте фильтры.'
               : 'Добавьте работу или перенесите её из общей библиотеки.'
           }
           action={
-            <Link to="/add" className="button primary">
+            <Link to={catalog ? `/add?catalog=${catalog.id}` : '/add'} className="button primary">
               <Plus size={15} />
               Добавить работу
             </Link>
@@ -479,6 +589,11 @@ export function LibraryPage() {
                 <input
                   type="checkbox"
                   aria-label="Выбрать все работы"
+                  ref={(element) => {
+                    if (element)
+                      element.indeterminate =
+                        visibleSelected.length > 0 && visibleSelected.length < works.length;
+                  }}
                   checked={!!works.length && visibleSelected.length === works.length}
                   onChange={() =>
                     setSelected(visibleSelected.length === works.length ? [] : works.map((w) => w.id))
@@ -488,6 +603,7 @@ export function LibraryPage() {
               <th>Работа / автор</th>
               <th>Группа</th>
               <th>Обновление</th>
+              <th>Статус</th>
               <th>Номер</th>
               <th>
                 <span className="visually-hidden">Действия</span>
@@ -518,6 +634,9 @@ export function LibraryPage() {
                 </td>
                 <td>{state.groups.find((g) => g.id === w.groupId)?.name}</td>
                 <td className="nowrap">{formatDate(w.updatedAt)}</td>
+                <td>
+                  <Status status={w.status} />
+                </td>
                 <td>{w.number}</td>
                 <td>
                   <div className="cell-actions">
@@ -539,42 +658,22 @@ export function LibraryPage() {
         </Table>
       )}
       {filters && (
-        <Modal title="Фильтры библиотеки" onClose={() => setFilters(false)}>
-          <Field label="Тип работы">
-            <select value={type} onChange={(e) => setType(e.target.value)}>
-              <option value="">Все типы</option>
-              {workTypes.map((t) => (
-                <option key={t} value={t}>
-                  {typeLabels[t]}
-                </option>
-              ))}
-            </select>
-          </Field>
-          <Field label="Задание">
-            <select value={assignment} onChange={(e) => setAssignment(e.target.value)}>
-              <option value="">Все задания</option>
-              {state.assignments.map((a) => (
-                <option key={a.id} value={a.id}>
-                  {a.title}
-                </option>
-              ))}
-            </select>
-          </Field>
-          <div className="modal-actions">
-            <Button
-              onClick={() => {
-                setType('');
-                setAssignment('');
-                setGroup('');
-              }}
-            >
-              Сбросить
-            </Button>
-            <Button variant="primary" onClick={() => setFilters(false)}>
-              Показать работы
-            </Button>
-          </div>
-        </Modal>
+        <LibraryFilters
+          initial={{ type, group, assignment, status, favorite: favorites }}
+          onClose={() => setFilters(false)}
+          onApply={(values) => {
+            setSearchParams((previous) => {
+              const next = new URLSearchParams(previous);
+              for (const [key, value] of Object.entries(values)) {
+                if (value) next.set(key, value === true ? '1' : String(value));
+                else next.delete(key);
+              }
+              return next;
+            });
+            setSelected([]);
+            setFilters(false);
+          }}
+        />
       )}
       {deleteIds.length > 0 && (
         <Confirm
@@ -588,71 +687,6 @@ export function LibraryPage() {
       )}
       {moveIds.length > 0 && <MoveDialog ids={moveIds} onClose={() => setMoveIds([])} />}{' '}
       {qr && <QrDialog work={qr} onClose={() => setQr(null)} />}
-      {newCatalog && <CatalogDialog parentId={catalogId} onClose={() => setNewCatalog(false)} />}{' '}
-      {editCatalog && catalog && (
-        <Modal title="Переименовать каталог" onClose={() => setEditCatalog(false)}>
-          <form
-            onSubmit={(e) => {
-              e.preventDefault();
-              if (!catalogName.trim()) return;
-              if (
-                state.catalogs.some(
-                  (c) =>
-                    c.id !== catalog.id &&
-                    c.parentId === catalog.parentId &&
-                    c.name.toLowerCase() === catalogName.trim().toLowerCase(),
-                )
-              ) {
-                notify('Каталог с таким названием уже существует.');
-                return;
-              }
-              mutate((s) => {
-                const c = s.catalogs.find((c) => c.id === catalog.id);
-                if (c) c.name = catalogName.trim();
-              });
-              setEditCatalog(false);
-              notify('Каталог переименован.');
-            }}
-          >
-            <Field label="Название каталога">
-              <input
-                required
-                maxLength={80}
-                value={catalogName}
-                onChange={(e) => setCatalogName(e.target.value)}
-              />
-            </Field>
-            <div className="modal-actions">
-              <Button type="button" onClick={() => setEditCatalog(false)}>
-                Отмена
-              </Button>
-              <Button type="submit" variant="primary">
-                Сохранить
-              </Button>
-            </div>
-          </form>
-        </Modal>
-      )}
-      {removeCatalog && catalog && (
-        <Confirm
-          title="Удалить каталог?"
-          description="Работы останутся в разделе «Все работы». Вложенные каталоги будут перемещены в корень."
-          danger
-          confirm="Удалить каталог"
-          onClose={() => setRemoveCatalog(false)}
-          onConfirm={() => {
-            mutate((s) => {
-              s.catalogs = s.catalogs.filter((c) => c.id !== catalog.id);
-              for (const c of s.catalogs) if (c.parentId === catalog.id) c.parentId = '';
-              for (const w of s.works) if (w.catalogId === catalog.id) w.catalogId = '';
-              for (const a of s.assignments) if (a.catalogId === catalog.id) a.catalogId = '';
-            });
-            notify('Каталог удалён, работы сохранены.');
-            setRemoveCatalog(false);
-            navigate('/catalogs');
-          }}
-        />
-      )}
     </div>
   );
 }
@@ -683,22 +717,27 @@ export function CatalogsPage() {
         />
       ) : (
         <div className="catalog-grid">
-          {state.catalogs.map((c) => (
-            <article className="catalog-card" key={c.id}>
-              <div className="catalog-icon">
-                <Folder size={19} />
-              </div>
-              <h2>{c.name}</h2>
-              <p>
-                {state.works.filter((w) => w.catalogId === c.id && !w.deletedAt).length} работ
-                {c.parentId ? ` · ${state.catalogs.find((x) => x.id === c.parentId)?.name || 'Корень'}` : ''}
-              </p>
-              <Link className="text-link" to={`/catalog/${c.id}`}>
-                Открыть каталог
-                <ArrowUpRight size={14} />
-              </Link>
-            </article>
-          ))}
+          {state.catalogs
+            .filter((c) => !c.parentId || !state.catalogs.some((parent) => parent.id === c.parentId))
+            .map((c) => (
+              <article className="catalog-card" key={c.id}>
+                <div className="catalog-icon">
+                  <Folder size={19} />
+                </div>
+                <h2>{c.name}</h2>
+                <CatalogMenu catalog={c} />
+                <p>
+                  {state.works.filter((w) => w.catalogId === c.id && !w.deletedAt).length} работ
+                  {c.parentId
+                    ? ` · ${state.catalogs.find((x) => x.id === c.parentId)?.name || 'Корень'}`
+                    : ''}
+                </p>
+                <Link className="text-link" to={`/catalog/${c.id}`}>
+                  Открыть каталог
+                  <ArrowUpRight size={14} />
+                </Link>
+              </article>
+            ))}
         </div>
       )}
       {create && <CatalogDialog onClose={() => setCreate(false)} />}

@@ -1,0 +1,861 @@
+{
+  "schemaVersion": 1,
+  "revision": 0,
+  "works": [
+    {
+      "id": "history",
+      "number": "ARH-001042",
+      "title": "Сохранённая пользователем работа",
+      "type": "site",
+      "cover": "history",
+      "status": "ready",
+      "authors": ["student-1", "student-2"],
+      "groupId": "group-1",
+      "catalogId": "user-child",
+      "assignmentId": "history-project",
+      "description": "Учебный проект о ключевых событиях российской истории. Интерактивная карта, временная шкала и источники.",
+      "content": "",
+      "comment": "Общая заметка до обновления",
+      "createdAt": "2026-12-06T09:00:00.000Z",
+      "updatedAt": "2026-12-08T11:32:00.000Z",
+      "favorite": true,
+      "versions": [
+        {
+          "id": "history-v1",
+          "number": 1,
+          "date": "2026-12-06T09:00:00.000Z",
+          "authorId": "student-1",
+          "note": "Первая версия",
+          "status": "ready",
+          "file": {
+            "name": "history.zip",
+            "type": "application/octet-stream",
+            "size": 1258291
+          }
+        },
+        {
+          "id": "history-v2",
+          "number": 2,
+          "date": "2026-12-08T11:32:00.000Z",
+          "authorId": "student-1",
+          "note": "Добавлены события и список источников",
+          "status": "ready",
+          "file": {
+            "name": "history-project.zip",
+            "size": 5033164,
+            "type": "application/zip"
+          }
+        }
+      ],
+      "activeVersion": "history-v2",
+      "updatesAllowed": true,
+      "team": true,
+      "joinAllowed": true,
+      "updatePolicy": "all",
+      "deletedAt": null,
+      "trustedDemo": true,
+      "url": ""
+    },
+    {
+      "id": "peter",
+      "number": "ARH-001043",
+      "title": "Реформы Петра I",
+      "type": "article",
+      "cover": "article",
+      "status": "ready",
+      "authors": ["student-2"],
+      "groupId": "group-1",
+      "catalogId": "",
+      "assignmentId": "history-project",
+      "description": "Исследование преобразований начала XVIII века.",
+      "content": "Реформы Петра I\n\nВ начале XVIII века в России менялись государственное управление, образование и повседневная жизнь.\n\nОбразование\nОткрывались школы навигации, инженерного дела и других прикладных наук.\n\nГосударство\nПоявились Сенат и коллегии, а Табель о рангах установила порядок государственной службы.\n\nИтоги\nПреобразования затронули многие стороны жизни общества. Этот текст — краткий демонстрационный материал.",
+      "comment": "",
+      "createdAt": "2026-12-06T09:00:00.000Z",
+      "updatedAt": "2026-12-08T11:32:00.000Z",
+      "favorite": false,
+      "versions": [
+        {
+          "id": "peter-v1",
+          "number": 1,
+          "date": "2026-12-06T09:00:00.000Z",
+          "authorId": "student-2",
+          "note": "Первая версия",
+          "status": "ready",
+          "file": {
+            "name": "peter.txt",
+            "type": "application/octet-stream",
+            "size": 1677722
+          }
+        }
+      ],
+      "activeVersion": "peter-v1",
+      "updatesAllowed": true,
+      "team": false,
+      "joinAllowed": true,
+      "updatePolicy": "all",
+      "deletedAt": null,
+      "trustedDemo": true,
+      "url": ""
+    },
+    {
+      "id": "quiz",
+      "number": "ARH-001044",
+      "title": "Исторический квиз",
+      "type": "site",
+      "cover": "quiz",
+      "status": "ready",
+      "authors": ["student-3"],
+      "groupId": "group-2",
+      "catalogId": "",
+      "assignmentId": "history-project",
+      "description": "Демонстрационная учебная работа. Все материалы и сведения созданы для портфолио.",
+      "content": "",
+      "comment": "",
+      "createdAt": "2026-12-06T09:00:00.000Z",
+      "updatedAt": "2026-12-08T11:32:00.000Z",
+      "favorite": false,
+      "versions": [
+        {
+          "id": "quiz-v1",
+          "number": 1,
+          "date": "2026-12-06T09:00:00.000Z",
+          "authorId": "student-3",
+          "note": "Первая версия",
+          "status": "ready",
+          "file": {
+            "name": "quiz.zip",
+            "type": "application/octet-stream",
+            "size": 2097152
+          }
+        }
+      ],
+      "activeVersion": "quiz-v1",
+      "updatesAllowed": true,
+      "team": false,
+      "joinAllowed": true,
+      "updatePolicy": "all",
+      "deletedAt": null,
+      "trustedDemo": true,
+      "url": ""
+    },
+    {
+      "id": "time",
+      "number": "ARH-001045",
+      "title": "Смутное время",
+      "type": "presentation",
+      "cover": "slides",
+      "status": "ready",
+      "authors": ["student-4"],
+      "groupId": "group-1",
+      "catalogId": "",
+      "assignmentId": "history-project",
+      "description": "Демонстрационная учебная работа. Все материалы и сведения созданы для портфолио.",
+      "content": "",
+      "comment": "",
+      "createdAt": "2026-12-06T09:00:00.000Z",
+      "updatedAt": "2026-12-08T11:32:00.000Z",
+      "favorite": false,
+      "versions": [
+        {
+          "id": "time-v1",
+          "number": 1,
+          "date": "2026-12-06T09:00:00.000Z",
+          "authorId": "student-4",
+          "note": "Первая версия",
+          "status": "ready",
+          "file": {
+            "name": "time.pptx",
+            "type": "application/octet-stream",
+            "size": 2516582
+          }
+        }
+      ],
+      "activeVersion": "time-v1",
+      "updatesAllowed": true,
+      "team": false,
+      "joinAllowed": true,
+      "updatePolicy": "all",
+      "deletedAt": null,
+      "trustedDemo": true,
+      "url": ""
+    },
+    {
+      "id": "city",
+      "number": "ARH-001046",
+      "title": "Город и время",
+      "type": "image",
+      "cover": "design",
+      "status": "ready",
+      "authors": ["student-5"],
+      "groupId": "group-1",
+      "catalogId": "",
+      "assignmentId": "history-project",
+      "description": "Демонстрационная учебная работа. Все материалы и сведения созданы для портфолио.",
+      "content": "",
+      "comment": "",
+      "createdAt": "2026-12-06T09:00:00.000Z",
+      "updatedAt": "2026-12-08T11:32:00.000Z",
+      "favorite": true,
+      "versions": [
+        {
+          "id": "city-v1",
+          "number": 1,
+          "date": "2026-12-06T09:00:00.000Z",
+          "authorId": "student-5",
+          "note": "Первая версия",
+          "status": "ready",
+          "file": {
+            "name": "city.txt",
+            "type": "application/octet-stream",
+            "size": 2936013
+          }
+        }
+      ],
+      "activeVersion": "city-v1",
+      "updatesAllowed": true,
+      "team": false,
+      "joinAllowed": true,
+      "updatePolicy": "all",
+      "deletedAt": null,
+      "trustedDemo": true,
+      "url": ""
+    },
+    {
+      "id": "algebra",
+      "number": "ARH-001047",
+      "title": "Линейная алгебра",
+      "type": "document",
+      "cover": "algebra",
+      "status": "ready",
+      "authors": ["student-6"],
+      "groupId": "group-2",
+      "catalogId": "",
+      "assignmentId": "history-project",
+      "description": "Демонстрационная учебная работа. Все материалы и сведения созданы для портфолио.",
+      "content": "",
+      "comment": "",
+      "createdAt": "2026-12-06T09:00:00.000Z",
+      "updatedAt": "2026-12-08T11:32:00.000Z",
+      "favorite": false,
+      "versions": [
+        {
+          "id": "algebra-v1",
+          "number": 1,
+          "date": "2026-12-06T09:00:00.000Z",
+          "authorId": "student-6",
+          "note": "Первая версия",
+          "status": "ready",
+          "file": {
+            "name": "algebra.docx",
+            "type": "application/octet-stream",
+            "size": 3355443
+          }
+        }
+      ],
+      "activeVersion": "algebra-v1",
+      "updatesAllowed": true,
+      "team": false,
+      "joinAllowed": true,
+      "updatePolicy": "all",
+      "deletedAt": null,
+      "trustedDemo": true,
+      "url": ""
+    },
+    {
+      "id": "webapp",
+      "number": "ARH-001048",
+      "title": "Учебный сайт",
+      "type": "application",
+      "cover": "history",
+      "status": "ready",
+      "authors": ["student-1"],
+      "groupId": "group-1",
+      "catalogId": "",
+      "assignmentId": "history-project",
+      "description": "Демонстрационная учебная работа. Все материалы и сведения созданы для портфолио.",
+      "content": "",
+      "comment": "",
+      "createdAt": "2026-12-06T09:00:00.000Z",
+      "updatedAt": "2026-12-08T11:32:00.000Z",
+      "favorite": false,
+      "versions": [
+        {
+          "id": "webapp-v1",
+          "number": 1,
+          "date": "2026-12-06T09:00:00.000Z",
+          "authorId": "student-1",
+          "note": "Первая версия",
+          "status": "ready",
+          "file": {
+            "name": "webapp.zip",
+            "type": "application/octet-stream",
+            "size": 3774874
+          }
+        }
+      ],
+      "activeVersion": "webapp-v1",
+      "updatesAllowed": true,
+      "team": false,
+      "joinAllowed": true,
+      "updatePolicy": "all",
+      "deletedAt": null,
+      "trustedDemo": true,
+      "url": ""
+    },
+    {
+      "id": "game",
+      "number": "ARH-001049",
+      "title": "Лабиринт",
+      "type": "game",
+      "cover": "generic",
+      "status": "ready",
+      "authors": ["student-2"],
+      "groupId": "group-1",
+      "catalogId": "",
+      "assignmentId": "history-project",
+      "description": "Демонстрационная учебная работа. Все материалы и сведения созданы для портфолио.",
+      "content": "",
+      "comment": "",
+      "createdAt": "2026-12-06T09:00:00.000Z",
+      "updatedAt": "2026-12-08T11:32:00.000Z",
+      "favorite": false,
+      "versions": [
+        {
+          "id": "game-v1",
+          "number": 1,
+          "date": "2026-12-06T09:00:00.000Z",
+          "authorId": "student-2",
+          "note": "Первая версия",
+          "status": "ready",
+          "file": {
+            "name": "game.txt",
+            "type": "application/octet-stream",
+            "size": 4194304
+          }
+        }
+      ],
+      "activeVersion": "game-v1",
+      "updatesAllowed": true,
+      "team": false,
+      "joinAllowed": true,
+      "updatePolicy": "all",
+      "deletedAt": null,
+      "trustedDemo": true,
+      "url": ""
+    },
+    {
+      "id": "pdf",
+      "number": "ARH-001050",
+      "title": "Источники по истории",
+      "type": "pdf",
+      "cover": "article",
+      "status": "ready",
+      "authors": ["student-3"],
+      "groupId": "group-2",
+      "catalogId": "",
+      "assignmentId": "history-project",
+      "description": "Демонстрационная учебная работа. Все материалы и сведения созданы для портфолио.",
+      "content": "",
+      "comment": "",
+      "createdAt": "2026-12-06T09:00:00.000Z",
+      "updatedAt": "2026-12-08T11:32:00.000Z",
+      "favorite": false,
+      "versions": [
+        {
+          "id": "pdf-v1",
+          "number": 1,
+          "date": "2026-12-06T09:00:00.000Z",
+          "authorId": "student-3",
+          "note": "Первая версия",
+          "status": "ready",
+          "file": {
+            "name": "pdf.pdf",
+            "type": "application/octet-stream",
+            "size": 4613734
+          }
+        }
+      ],
+      "activeVersion": "pdf-v1",
+      "updatesAllowed": true,
+      "team": false,
+      "joinAllowed": true,
+      "updatePolicy": "all",
+      "deletedAt": null,
+      "trustedDemo": true,
+      "url": ""
+    },
+    {
+      "id": "archive",
+      "number": "ARH-001051",
+      "title": "Материалы проекта",
+      "type": "archive",
+      "cover": "generic",
+      "status": "ready",
+      "authors": ["student-4"],
+      "groupId": "group-1",
+      "catalogId": "",
+      "assignmentId": "history-project",
+      "description": "Демонстрационная учебная работа. Все материалы и сведения созданы для портфолио.",
+      "content": "",
+      "comment": "",
+      "createdAt": "2026-12-06T09:00:00.000Z",
+      "updatedAt": "2026-12-08T11:32:00.000Z",
+      "favorite": false,
+      "versions": [
+        {
+          "id": "archive-v1",
+          "number": 1,
+          "date": "2026-12-06T09:00:00.000Z",
+          "authorId": "student-4",
+          "note": "Первая версия",
+          "status": "ready",
+          "file": {
+            "name": "archive.zip",
+            "type": "application/octet-stream",
+            "size": 5033165
+          }
+        }
+      ],
+      "activeVersion": "archive-v1",
+      "updatesAllowed": true,
+      "team": false,
+      "joinAllowed": true,
+      "updatePolicy": "all",
+      "deletedAt": null,
+      "trustedDemo": true,
+      "url": ""
+    },
+    {
+      "id": "link",
+      "number": "ARH-001052",
+      "title": "Каталог музейных коллекций",
+      "type": "link",
+      "cover": "generic",
+      "status": "ready",
+      "authors": ["student-5"],
+      "groupId": "group-1",
+      "catalogId": "",
+      "assignmentId": "history-project",
+      "description": "Демонстрационная учебная работа. Все материалы и сведения созданы для портфолио.",
+      "content": "",
+      "comment": "",
+      "createdAt": "2026-12-06T09:00:00.000Z",
+      "updatedAt": "2026-12-08T11:32:00.000Z",
+      "favorite": false,
+      "versions": [
+        {
+          "id": "link-v1",
+          "number": 1,
+          "date": "2026-12-06T09:00:00.000Z",
+          "authorId": "student-5",
+          "note": "Первая версия",
+          "status": "ready",
+          "file": {
+            "name": "link.txt",
+            "type": "application/octet-stream",
+            "size": 5452595
+          }
+        }
+      ],
+      "activeVersion": "link-v1",
+      "updatesAllowed": true,
+      "team": false,
+      "joinAllowed": true,
+      "updatePolicy": "all",
+      "deletedAt": null,
+      "trustedDemo": true,
+      "url": "https://example.com/collections"
+    },
+    {
+      "id": "other",
+      "number": "ARH-001053",
+      "title": "Чертёж учебного макета",
+      "type": "other",
+      "cover": "generic",
+      "status": "ready",
+      "authors": ["student-6"],
+      "groupId": "group-2",
+      "catalogId": "",
+      "assignmentId": "history-project",
+      "description": "Демонстрационная учебная работа. Все материалы и сведения созданы для портфолио.",
+      "content": "",
+      "comment": "",
+      "createdAt": "2026-12-06T09:00:00.000Z",
+      "updatedAt": "2026-12-08T11:32:00.000Z",
+      "favorite": false,
+      "versions": [
+        {
+          "id": "other-v1",
+          "number": 1,
+          "date": "2026-12-06T09:00:00.000Z",
+          "authorId": "student-6",
+          "note": "Первая версия",
+          "status": "ready",
+          "file": {
+            "name": "other.txt",
+            "type": "application/octet-stream",
+            "size": 5872026
+          }
+        }
+      ],
+      "activeVersion": "other-v1",
+      "updatesAllowed": true,
+      "team": false,
+      "joinAllowed": true,
+      "updatePolicy": "all",
+      "deletedAt": null,
+      "trustedDemo": true,
+      "url": ""
+    },
+    {
+      "id": "incoming-map",
+      "number": "ARH-001054",
+      "title": "Карта торговых путей",
+      "type": "site",
+      "cover": "history",
+      "status": "pending",
+      "authors": ["student-1"],
+      "groupId": "group-1",
+      "catalogId": "",
+      "assignmentId": "history-project",
+      "description": "Демонстрационная учебная работа. Все материалы и сведения созданы для портфолио.",
+      "content": "",
+      "comment": "",
+      "createdAt": "2026-12-06T09:00:00.000Z",
+      "updatedAt": "2026-12-08T11:32:00.000Z",
+      "favorite": false,
+      "versions": [
+        {
+          "id": "incoming-map-v1",
+          "number": 1,
+          "date": "2026-12-06T09:00:00.000Z",
+          "authorId": "student-1",
+          "note": "Первая версия",
+          "status": "pending",
+          "file": {
+            "name": "incoming-map.zip",
+            "type": "application/octet-stream",
+            "size": 6291456
+          }
+        }
+      ],
+      "activeVersion": "incoming-map-v1",
+      "updatesAllowed": true,
+      "team": false,
+      "joinAllowed": true,
+      "updatePolicy": "all",
+      "deletedAt": null,
+      "trustedDemo": true,
+      "url": ""
+    },
+    {
+      "id": "incoming-pdf",
+      "number": "ARH-001055",
+      "title": "Исследование города",
+      "type": "pdf",
+      "cover": "article",
+      "status": "checking",
+      "authors": ["student-2"],
+      "groupId": "group-1",
+      "catalogId": "",
+      "assignmentId": "history-project",
+      "description": "Демонстрационная учебная работа. Все материалы и сведения созданы для портфолио.",
+      "content": "",
+      "comment": "",
+      "createdAt": "2026-12-06T09:00:00.000Z",
+      "updatedAt": "2026-12-08T11:32:00.000Z",
+      "favorite": false,
+      "versions": [
+        {
+          "id": "incoming-pdf-v1",
+          "number": 1,
+          "date": "2026-12-06T09:00:00.000Z",
+          "authorId": "student-2",
+          "note": "Первая версия",
+          "status": "checking",
+          "file": {
+            "name": "incoming-pdf.pdf",
+            "type": "application/octet-stream",
+            "size": 6710886
+          }
+        }
+      ],
+      "activeVersion": "incoming-pdf-v1",
+      "updatesAllowed": true,
+      "team": false,
+      "joinAllowed": true,
+      "updatePolicy": "all",
+      "deletedAt": null,
+      "trustedDemo": true,
+      "url": ""
+    },
+    {
+      "id": "unsafe",
+      "number": "ARH-001056",
+      "title": "Архив с предупреждением",
+      "type": "archive",
+      "cover": "generic",
+      "status": "blocked",
+      "authors": ["student-3"],
+      "groupId": "group-2",
+      "catalogId": "",
+      "assignmentId": "history-project",
+      "description": "Демонстрационная учебная работа. Все материалы и сведения созданы для портфолио.",
+      "content": "",
+      "comment": "",
+      "createdAt": "2026-12-06T09:00:00.000Z",
+      "updatedAt": "2026-12-08T11:32:00.000Z",
+      "favorite": false,
+      "versions": [
+        {
+          "id": "unsafe-v1",
+          "number": 1,
+          "date": "2026-12-06T09:00:00.000Z",
+          "authorId": "student-3",
+          "note": "Первая версия",
+          "status": "blocked",
+          "file": {
+            "name": "unsafe.zip",
+            "type": "application/octet-stream",
+            "size": 7130317
+          }
+        }
+      ],
+      "activeVersion": "unsafe-v1",
+      "updatesAllowed": true,
+      "team": false,
+      "joinAllowed": true,
+      "updatePolicy": "all",
+      "deletedAt": null,
+      "trustedDemo": true,
+      "url": ""
+    },
+    {
+      "id": "deleted",
+      "number": "ARH-001057",
+      "title": "Черновик проекта",
+      "type": "document",
+      "cover": "algebra",
+      "status": "ready",
+      "authors": ["student-4"],
+      "groupId": "group-1",
+      "catalogId": "",
+      "assignmentId": "history-project",
+      "description": "Демонстрационная учебная работа. Все материалы и сведения созданы для портфолио.",
+      "content": "",
+      "comment": "",
+      "createdAt": "2026-12-06T09:00:00.000Z",
+      "updatedAt": "2026-12-08T11:32:00.000Z",
+      "favorite": false,
+      "versions": [
+        {
+          "id": "deleted-v1",
+          "number": 1,
+          "date": "2026-12-06T09:00:00.000Z",
+          "authorId": "student-4",
+          "note": "Первая версия",
+          "status": "ready",
+          "file": {
+            "name": "deleted.docx",
+            "type": "application/octet-stream",
+            "size": 7549747
+          }
+        }
+      ],
+      "activeVersion": "deleted-v1",
+      "updatesAllowed": true,
+      "team": false,
+      "joinAllowed": true,
+      "updatePolicy": "all",
+      "deletedAt": "2026-12-10T12:00:00.000Z",
+      "trustedDemo": true,
+      "url": ""
+    }
+  ],
+  "catalogs": [
+    {
+      "id": "user-root",
+      "name": "Мой каталог",
+      "parentId": ""
+    },
+    {
+      "id": "user-child",
+      "name": "Семестр",
+      "parentId": "user-root"
+    }
+  ],
+  "groups": [
+    {
+      "id": "group-1",
+      "name": "ИС-101",
+      "description": "Демонстрационная группа · информационные системы"
+    },
+    {
+      "id": "group-2",
+      "name": "ИС-102",
+      "description": "Демонстрационная группа · веб-разработка"
+    },
+    {
+      "id": "group-3",
+      "name": "ИС-103",
+      "description": "Демонстрационная группа · дизайн"
+    }
+  ],
+  "students": [
+    {
+      "id": "student-1",
+      "name": "Ученик 01",
+      "groupId": "group-1",
+      "login": "demo-1",
+      "code": "DEMO-2026",
+      "revoked": false
+    },
+    {
+      "id": "student-2",
+      "name": "Ученик 02",
+      "groupId": "group-1",
+      "login": "demo-2",
+      "code": "DEMO-2026",
+      "revoked": false
+    },
+    {
+      "id": "student-3",
+      "name": "Ученик 03",
+      "groupId": "group-2",
+      "login": "demo-3",
+      "code": "DEMO-2026",
+      "revoked": false
+    },
+    {
+      "id": "student-4",
+      "name": "Ученик 04",
+      "groupId": "group-1",
+      "login": "demo-4",
+      "code": "DEMO-2026",
+      "revoked": false
+    },
+    {
+      "id": "student-5",
+      "name": "Ученик 05",
+      "groupId": "group-1",
+      "login": "demo-5",
+      "code": "DEMO-2026",
+      "revoked": false
+    },
+    {
+      "id": "student-6",
+      "name": "Ученик 06",
+      "groupId": "group-2",
+      "login": "demo-6",
+      "code": "DEMO-2026",
+      "revoked": false
+    }
+  ],
+  "assignments": [
+    {
+      "id": "history-project",
+      "title": "Проект по истории",
+      "description": "Подготовьте учебный проект. Это демонстрационная форма — используйте вымышленное имя и тестовый файл.",
+      "catalogId": "",
+      "mode": "both",
+      "newAllowed": true,
+      "updatesAllowed": true,
+      "joinAllowed": true,
+      "updatePolicy": "all",
+      "status": "active",
+      "createdAt": "2026-12-01T10:00:00.000Z"
+    },
+    {
+      "id": "design-project",
+      "title": "Архитектура города",
+      "description": "Соберите материал о городской среде.",
+      "catalogId": "",
+      "mode": "individual",
+      "newAllowed": true,
+      "updatesAllowed": true,
+      "joinAllowed": false,
+      "updatePolicy": "creator",
+      "status": "disabled",
+      "createdAt": "2026-12-03T10:00:00.000Z"
+    }
+  ],
+  "events": [
+    {
+      "id": "old-connection",
+      "title": "Подключение GigaChat · демо",
+      "detail": "Включено",
+      "date": "2026-12-14T09:00:00Z",
+      "level": "info",
+      "service": "Демонстрация",
+      "workId": ""
+    },
+    {
+      "id": "event-1",
+      "title": "Демонстрационные данные готовы",
+      "detail": "Все действия выполняются только в вашем браузере. Внешние службы не подключены.",
+      "date": "2026-12-15T09:00:00.000Z",
+      "level": "info",
+      "service": "Демонстрация",
+      "workId": ""
+    },
+    {
+      "id": "event-2",
+      "title": "Проверка завершена",
+      "detail": "Пример отчёта. Реальное сканирование не выполнялось.",
+      "date": "2026-12-10T11:32:00.000Z",
+      "level": "info",
+      "service": "Проверка · демо",
+      "workId": "incoming-map"
+    },
+    {
+      "id": "event-3",
+      "title": "Обнаружен подозрительный файл",
+      "detail": "Подготовленный учебный сценарий карантина. Файл не загружался и не запускался.",
+      "date": "2026-12-10T11:00:00.000Z",
+      "level": "warning",
+      "service": "Безопасность · демо",
+      "workId": "unsafe"
+    }
+  ],
+  "notifications": [
+    {
+      "id": "notice-1",
+      "title": "Новая работа ожидает одобрения",
+      "detail": "Карта торговых путей · ИС-101",
+      "date": "2026-12-15T08:30:00.000Z",
+      "read": false,
+      "level": "info"
+    },
+    {
+      "id": "notice-2",
+      "title": "Работа в карантине",
+      "detail": "Демонстрация предупреждения о подозрительном архиве.",
+      "date": "2026-12-14T10:00:00.000Z",
+      "read": false,
+      "level": "warning"
+    }
+  ],
+  "runtime": [
+    {
+      "id": "run-history",
+      "workId": "webapp",
+      "startedAt": 1796986800000,
+      "lastActivityAt": 1796987400000,
+      "endedAt": 1796987520000,
+      "status": "stopped",
+      "environment": "python",
+      "note": "Демонстрация остановлена владельцем"
+    }
+  ],
+  "pendingDeletes": [],
+  "settings": {
+    "name": "Локальный владелец",
+    "twoFactor": false,
+    "telegram": false,
+    "notifyNew": true,
+    "notifySecurity": true,
+    "notifySystem": false,
+    "lowStorage": false,
+    "extraSession": true
+  }
+}

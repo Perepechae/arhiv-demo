@@ -40,6 +40,23 @@ describe('Local persistence boundaries', () => {
     expect(JSON.stringify(parseState(raw).state)).not.toContain('arbitraryCode');
   });
 
+  it('preserves legacy runtime history without inventing a version and round-trips new snapshots', () => {
+    const state = createSeed();
+    state.settings.name = 'Сохранённый владелец';
+    const legacy = structuredClone(state.runtime[0]);
+    delete legacy.versionId;
+    delete legacy.versionNumber;
+    state.runtime = [legacy, { ...legacy, id: 'snapshot-run', versionId: 'webapp-v1', versionNumber: 1 }];
+    const parsed = parseState(JSON.stringify(state));
+    expect(parsed.recovered).toBe(false);
+    expect(parsed.state.settings.name).toBe('Сохранённый владелец');
+    expect(parsed.state.runtime[0]).toEqual(legacy);
+    expect(parsed.state.runtime[0]).not.toHaveProperty('versionId');
+    expect(parsed.state.runtime[0]).not.toHaveProperty('versionNumber');
+    expect(parsed.state.runtime[1]).toMatchObject({ versionId: 'webapp-v1', versionNumber: 1 });
+    expect(parsed.state.works).toEqual(state.works);
+  });
+
   it('stops active demonstrations when their work enters the trash', () => {
     const state = createSeed();
     state.runtime.push({

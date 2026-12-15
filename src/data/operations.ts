@@ -5,7 +5,16 @@ export const id = (prefix = 'item') => `${prefix}-${crypto.randomUUID()}`;
 export function parseState(raw: string | null): { state: DemoState; recovered: boolean } {
   if (!raw) return { state: createSeed(), recovered: false };
   try {
-    return { state: stateSchema.parse(JSON.parse(raw)), recovered: false };
+    const saved = JSON.parse(raw);
+    // Additive migration of the published v1 payload. Never replace valid user arrays.
+    if (saved?.schemaVersion === 1 && saved.settings && typeof saved.settings === 'object') {
+      saved.settings.notifyResources ??= saved.settings.notifySystem;
+      saved.settings.notifyRecovery ??= saved.settings.notifySystem;
+      saved.settings.gigaChat ??=
+        Array.isArray(saved.events) &&
+        saved.events.some((event: { title?: string }) => event?.title === 'Подключение GigaChat · демо');
+    }
+    return { state: stateSchema.parse(saved), recovered: false };
   } catch {
     return { state: createSeed(), recovered: true };
   }
@@ -31,6 +40,7 @@ export function logEvent(
 export function approveWorks(s: DemoState, ids: string[]) {
   let count = 0;
   for (const w of s.works.filter((w) => ids.includes(w.id) && !w.deletedAt)) {
+    if (w.status === 'blocked') continue;
     const latest = w.versions.at(-1)!;
     if (latest.status !== 'pending') continue;
     latest.status = 'ready';
@@ -129,6 +139,7 @@ export function addVersion(s: DemoState, workId: string, studentId: string, file
   });
   w.updatedAt = now;
   logEvent(s, 'Получена новая версия', w.title, 'info', w.id);
+  notifyEvent(s, 'notifyNew', 'Получена новая версия', `${w.title} · демонстрационная проверка ожидается.`);
 }
 export function createWork(
   s: DemoState,
@@ -139,12 +150,16 @@ export function createWork(
     url?: string;
     owner?: boolean;
     draft?: boolean;
+    workId?: string;
   },
 ): string {
   if (s.settings.lowStorage)
     throw new Error('Недостаточно места — демонстрационный сценарий. Выключите его в хранилище.');
   if (!input.title.trim()) throw new Error('Введите название работы.');
-  const workId = id('work');
+  if (s.works.length >= 600)
+    throw new Error('В демонстрации можно сохранить до 600 работ. Существующие записи сохранены.');
+  const workId = input.workId || id('work');
+  if (s.works.some((work) => work.id === workId)) throw new Error('Эта работа уже добавлена.');
   const versionId = id('version');
   const now = new Date().toISOString();
   const status = input.draft ? 'draft' : input.owner ? 'pending' : 'checking';
@@ -163,6 +178,7 @@ export function createWork(
     description: input.description,
     content: input.content || '',
     comment: '',
+    participantComments: {},
     status,
     createdAt: now,
     updatedAt: now,
@@ -179,15 +195,16 @@ export function createWork(
       },
     ],
     activeVersion: versionId,
-    updatesAllowed: true,
+    updatesAllowed: assignment?.updatesAllowed ?? true,
     team: input.team,
-    joinAllowed: true,
+    joinAllowed: assignment?.joinAllowed ?? true,
     updatePolicy: assignment?.updatePolicy || 'all',
     deletedAt: null,
     trustedDemo: false,
     url: input.url || '',
   });
   logEvent(s, 'Добавлена работа', input.title, 'info', workId);
+  if (!input.owner && !input.draft) notifyEvent(s, 'notifyNew', 'Получена новая работа', input.title);
   return workId;
 }
 export function formatDate(value: string | number, full = false) {
@@ -197,6 +214,33 @@ export function formatDate(value: string | number, full = false) {
     year: 'numeric',
     ...(full ? {} : {}),
   }).format(new Date(value));
+}
+export function formatDateTime(value: string | number) {
+  return new Intl.DateTimeFormat('ru-RU', {
+    day: '2-digit',
+    month: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+    timeZone: 'Europe/Moscow',
+  }).format(new Date(value));
+}
+export function notifyEvent(
+  s: DemoState,
+  category: 'notifyNew' | 'notifySecurity' | 'notifySystem' | 'notifyResources' | 'notifyRecovery',
+  title: string,
+  detail: string,
+  level: 'info' | 'warning' | 'error' = 'info',
+) {
+  if (!s.settings[category]) return;
+  s.notifications.unshift({
+    id: id('notification'),
+    title,
+    detail,
+    level,
+    date: new Date().toISOString(),
+    read: false,
+  });
+  s.notifications = s.notifications.slice(0, 500);
 }
 export function formatBytes(n: number) {
   return n < 1024 ? `${n} Б` : n < 1048576 ? `${(n / 1024).toFixed(1)} КБ` : `${(n / 1048576).toFixed(1)} МБ`;
